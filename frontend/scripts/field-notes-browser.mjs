@@ -147,15 +147,34 @@ async function test(mode, id, plant, width, height) {
   );
   assert.equal(
     await js(`(() => {
-      const b = document.querySelector('.fn-gallery-heading .fn-frame-button');
+      const sidebar = document.querySelector('.fn-sidebar button[aria-label="Frame mode"]');
+      const nav = document.querySelector('.fn-gallery-mobile');
+      const mobile = ${mode === "phone"};
+      const b = mobile ? nav.querySelector('button[aria-label="Frame mode"]') : sidebar;
+      const hidden = mobile ? sidebar : nav;
       const r = b?.getBoundingClientRect();
-      return b?.disabled && b.textContent.trim() === "Frame mode" &&
-        document.getElementById(b.getAttribute("aria-describedby"))?.textContent.trim() === "Not in this preview" &&
-        r.width > 0 && r.height >= 44 && r.left >= 0 && r.right <= innerWidth;
+      const text = b?.querySelector('span')?.textContent ?? b?.textContent;
+      const single = hidden.getClientRects().length === 0 &&
+        !document.querySelector('.fn-main button[aria-label="Frame mode"]') &&
+        (mobile ? nav.querySelectorAll('button')?.length === 2 :
+          sidebar.closest('nav[aria-label="Plant collection"]') !== null);
+      if (!single || !b?.disabled || text.trim() !== 'Frame mode' || r.width <= 0 ||
+          r.height < 44 || r.left < 0 || r.right > innerWidth) return false;
+      if (!mobile) return document.getElementById(b.getAttribute('aria-describedby'))?.textContent.trim() === 'Not in this preview';
+      const gallery = nav.querySelector('a[aria-current="page"]');
+      const reminders = nav.querySelector('button[aria-label="Reminders"]');
+      return gallery?.textContent.trim() === 'Gallery' && reminders?.disabled &&
+        document.getElementById(b.getAttribute('aria-describedby'))?.textContent.trim() === 'Not in preview' &&
+        Math.abs(nav.getBoundingClientRect().bottom - innerHeight) <= 1;
     })()`),
     true,
   );
-  console.log(`${mode} ${width}×${height}: visible, disabled Frame mode gallery entry PASS`);
+  if (mode === "phone") {
+    await js("window.scrollTo(0, document.body.scrollHeight)");
+    await until("document.querySelector('.fn-card:last-child').getBoundingClientRect().bottom < document.querySelector('.fn-gallery-mobile').getBoundingClientRect().top");
+    await js("window.scrollTo(0, 0)");
+  }
+  console.log(`${mode} ${width}×${height}: desktop left rail or phone bottom navigation placement, no duplicate PASS`);
   await shot("gallery");
   if (process.env.FIELD_NOTES_FOCUS_ONLY === "yes") {
     const key = async (key, code) => {
@@ -198,6 +217,12 @@ async function test(mode, id, plant, width, height) {
     await until(
       "document.activeElement.value === 'East window' && document.querySelector('.fn-grid').innerText.includes('Window fern') && !document.querySelector('.fn-grid').innerText.includes('Kitchen pothos')",
     );
+    if (mode === "phone") {
+      await js("document.querySelector('.fn-grid a').click()");
+      await until("!!document.querySelector('.fn-detail-nav')");
+      await js("document.querySelector('.fn-gallery-mobile a').click()");
+      await until("document.querySelector('.fn-gallery-mobile a')?.getAttribute('aria-current') === 'page' && document.querySelector('h1')?.textContent === 'Plant gallery'");
+    }
     await cmd("Target.closeTarget", { targetId });
     console.log(`${mode} ${width}×${height}: keyboard focus, sage ring, search and room filter PASS`);
     return;
@@ -247,7 +272,8 @@ async function test(mode, id, plant, width, height) {
     `document.querySelector('.fn-composer [role=status]')?.textContent.includes('received') || document.querySelector('.fn-composer [role=status]')?.textContent.includes('saved')`,
   );
   // Leave the journal, come back, and verify the saved observation and distinct advice.
-  await js('document.querySelector("a.fn-back").click()');
+  const galleryBack = mode === "phone" ? ".fn-gallery-mobile a" : "a.fn-back";
+  await js(`document.querySelector(${JSON.stringify(galleryBack)}).click()`);
   await until("document.querySelector('h1')?.textContent==='Plant gallery'");
   await js(
     `document.querySelector('[aria-label="Open journal for ${plant}"]').click()`,
@@ -299,6 +325,8 @@ async function test(mode, id, plant, width, height) {
 try {
   await test("desktop", 1, "Window fern", 1440, 900);
   await test("phone", 2, "Kitchen pothos", 390, 844);
+  if (process.env.FIELD_NOTES_FOCUS_ONLY === "yes")
+    await test("phone", 2, "Kitchen pothos", 320, 640);
 } finally {
   clearTimeout(timer);
   ch.kill("SIGTERM");

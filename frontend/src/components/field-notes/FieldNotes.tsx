@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   ArrowUpRight,
   BookOpen,
+  CalendarDays,
   Camera,
   Droplet,
   ImageIcon,
@@ -147,26 +148,10 @@ function Gallery({ plants }: { plants: Specimen[] }) {
   );
   return (
     <>
-      <header className="fn-heading fn-gallery-heading">
-        <div className="fn-gallery-copy">
-          <p className="fn-key">The home collection</p>
-          <h1>Plant gallery</h1>
-          <p>Photos and field notes from around the house.</p>
-        </div>
-        <div className="fn-gallery-actions">
-          <button
-            className="fn-frame-button"
-            type="button"
-            disabled
-            aria-describedby="fn-frame-hint"
-          >
-            <ImageIcon size={17} aria-hidden="true" />
-            Frame mode
-          </button>
-          <span className="fn-frame-hint" id="fn-frame-hint">
-            Not in this preview
-          </span>
-        </div>
+      <header className="fn-heading">
+        <p className="fn-key">The home collection</p>
+        <h1>Plant gallery</h1>
+        <p>Photos and field notes from around the house.</p>
       </header>
       <div className="fn-tools">
         <label className="fn-search">
@@ -496,6 +481,40 @@ function Detail({ id }: { id: number }) {
     </>
   );
 }
+function MobileGalleryNav({ gallery }: { gallery: boolean }) {
+  return (
+    <nav className="fn-gallery-mobile" aria-label="Field Notes navigation">
+      <Link
+        href="/field-notes"
+        aria-current={gallery ? "page" : undefined}
+        className={gallery ? "active" : undefined}
+      >
+        <BookOpen aria-hidden="true" size={19} />
+        <span>Gallery</span>
+      </Link>
+      <button
+        type="button"
+        disabled
+        aria-label="Reminders"
+        aria-describedby="fn-mobile-reminders-hint"
+      >
+        <CalendarDays aria-hidden="true" size={19} />
+        <span>Reminders</span>
+        <small id="fn-mobile-reminders-hint">Not in preview</small>
+      </button>
+      <button
+        type="button"
+        disabled
+        aria-label="Frame mode"
+        aria-describedby="fn-mobile-frame-hint"
+      >
+        <ImageIcon aria-hidden="true" size={19} />
+        <span>Frame mode</span>
+        <small id="fn-mobile-frame-hint">Not in preview</small>
+      </button>
+    </nav>
+  );
+}
 export function FieldNotes({ plantId }: { plantId?: number }) {
   const q = useQuery({
     queryKey: catalogKey,
@@ -509,6 +528,10 @@ export function FieldNotes({ plantId }: { plantId?: number }) {
             <Sprout aria-hidden size={27} strokeWidth={1.5} />
             Planted<span>Field Notes</span>
           </Link>
+          <div className="fn-brand fn-mobile-brand">
+            <Sprout aria-hidden size={27} strokeWidth={1.5} />
+            Planted<span>Field Notes</span>
+          </div>
           <nav aria-label="Plant collection">
             <Link
               className={"fn-all " + (!plantId ? "active" : "")}
@@ -517,6 +540,16 @@ export function FieldNotes({ plantId }: { plantId?: number }) {
             >
               Plant gallery
             </Link>
+            <button
+              className="fn-side-plant fn-side-frame"
+              type="button"
+              disabled
+              aria-label="Frame mode"
+              aria-describedby="fn-side-frame-hint"
+            >
+              <span><ImageIcon size={17} aria-hidden="true" /> Frame mode</span>
+              <small id="fn-side-frame-hint">Not in this preview</small>
+            </button>
             <p className="fn-key">Your plants</p>
             {q.data?.map((p) => (
               <Link
@@ -551,6 +584,7 @@ export function FieldNotes({ plantId }: { plantId?: number }) {
             </div>
           )}
         </main>
+        <MobileGalleryNav gallery={!plantId} />
       </div>
     </>
   );
