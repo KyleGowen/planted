@@ -317,8 +317,41 @@ async function test(mode, id, plant, width, height) {
     await until(
       "document.activeElement.value === 'East window' && document.querySelector('.fn-grid').innerText.includes('Window fern') && !document.querySelector('.fn-grid').innerText.includes('Kitchen pothos')",
     );
-    await js("document.querySelector('.fn-grid a').click()");
-    await until("!!document.querySelector('#fn-note')");
+    // Drive both indicator states without changing the shared preview or its reminder dates.
+    await js(`(() => {
+      window.fixtureCareDue = true;
+      window.realCareFetch = window.fetch;
+      window.fetch = async (url, init) => {
+        const response = await window.realCareFetch(url, init);
+        if (typeof url !== "string" || !url.startsWith("/api/field-notes/plants/") ||
+            url.split("/").length !== 5 || (init?.method && init.method !== "GET") || !response.ok) return response;
+        const actual = await response.json();
+        if (typeof actual.careReminderDue !== "boolean") throw Error("API reminder cue must be a boolean");
+        return new Response(JSON.stringify({ ...actual, careReminderDue: window.fixtureCareDue }), { status: 200 });
+      };
+    })()`);
+    const openPlant = "document.querySelector('.fn-grid a').click()";
+    const backSelector = mode === "phone" ? ".fn-gallery-mobile a" : ".fn-sidebar .fn-all";
+    const backToGallery = `document.querySelector(${JSON.stringify(backSelector)}).click()`;
+    await js(openPlant);
+    await until("!!document.querySelector('#fn-note') && document.querySelector('.fn-care-cue .fn-sr')?.textContent.trim()==='Care reminder due'");
+    assert.equal(await js(`(() => {
+      const leaf = document.querySelector(".fn-care-cue svg");
+      const dot = document.querySelector(".fn-care-cue-dot");
+      const rect = dot?.getBoundingClientRect();
+      return leaf?.getAttribute("aria-hidden") === "true" &&
+        dot?.getAttribute("aria-hidden") === "true" && rect.width === 6 &&
+        rect.right < leaf.getBoundingClientRect().left;
+    })()`), true);
+    // Return to same plant with mocked response toggled; refetchOnMount exercises both states.
+    await js(backToGallery);
+    await until("document.querySelector('h1')?.textContent==='Plant gallery' && !!document.querySelector('.fn-grid a')");
+    await js("window.fixtureCareDue = false");
+    await js(openPlant);
+    await until("document.querySelector('.fn-care-cue .fn-sr')?.textContent.trim()==='No care reminders due'");
+    assert.equal(await js("!!document.querySelector('.fn-care-cue svg') && !document.querySelector('.fn-care-cue-dot')"), true);
+    await js("window.fetch=window.realCareFetch");
+    console.log(`${mode} ${width}×${height}: leaf stays visible, due dot and screen-reader wording toggle PASS`);
     if (mode === "phone") {
       await until(`(() => {
         const action = document.querySelector('.fn-mobile-update');

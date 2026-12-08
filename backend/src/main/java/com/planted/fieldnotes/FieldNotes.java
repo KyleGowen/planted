@@ -1,5 +1,6 @@
 package com.planted.fieldnotes;
 
+import com.planted.service.HistorySummaryDayZoneResolver;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -8,12 +9,19 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.security.*;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.*;
 
 @Service
 public class FieldNotes {
     private final JdbcTemplate db;
-    FieldNotes(JdbcTemplate db) {this.db=db;}
+    private final HistorySummaryDayZoneResolver dayZones;
+    FieldNotes(JdbcTemplate db, HistorySummaryDayZoneResolver dayZones) {
+        this.db=db;
+        this.dayZones=dayZones;
+    }
 
     private static final String CARD="""
         select p.id,coalesce(nullif(p.name,''),p.species_label,'Unnamed plant') name,p.location,
@@ -48,7 +56,29 @@ public class FieldNotes {
                    (select next_watering_instruction from plant_reminder_state where plant_id=?) as "nextWateringInstruction",
                    (select field_next_water_check_at from plant_reminder_state where plant_id=?) as "nextWateringAt"
             """,plant,plant,plant));
+        detail.put("careReminderDue", hasDueCareReminder(plant));
         return detail;
+    }
+
+    private boolean hasDueCareReminder(long plant){
+        return Boolean.TRUE.equals(db.query("""
+            select p.latitude,p.longitude,s.watering_due,s.watering_overdue,
+                   s.fertilizer_due,s.pruning_due,s.field_next_water_check_at
+            from plants p left join plant_reminder_state s on s.plant_id=p.id
+            where p.id=?
+            """,rs -> {
+                if(!rs.next()) return false;
+                if(rs.getBoolean("fertilizer_due")||rs.getBoolean("pruning_due")) return true;
+                OffsetDateTime waterCheck=rs.getObject("field_next_water_check_at",OffsetDateTime.class);
+                // Older records may only have a computed due flag and no scheduled check date.
+                if(waterCheck==null) return rs.getBoolean("watering_due")||rs.getBoolean("watering_overdue");
+                ZoneId zone=dayZones.resolveZone(rs.getObject("latitude",Double.class),rs.getObject("longitude",Double.class));
+                return onOrBeforeLocalToday(waterCheck,Instant.now(),zone);
+            },plant));
+    }
+
+    static boolean onOrBeforeLocalToday(OffsetDateTime due,Instant now,ZoneId zone){
+        return !due.atZoneSameInstant(zone).toLocalDate().isAfter(now.atZone(zone).toLocalDate());
     }
 
     private void lockPlant(long plant){

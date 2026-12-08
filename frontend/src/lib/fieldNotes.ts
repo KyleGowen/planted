@@ -21,9 +21,11 @@ export interface JournalEntry {
 export interface PlantJournal extends Specimen {
   history: JournalEntry[];
   updates: Job[];
+  careReminderDue: boolean;
   watering: {
     lastWateredAt?: string | null;
     nextWateringInstruction?: string | null;
+    nextWateringAt?: string | null;
   };
 }
 export const plantLabel = (plant: Specimen) =>

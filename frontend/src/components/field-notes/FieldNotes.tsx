@@ -400,7 +400,7 @@ function Detail({ id }: { id: number }) {
         (j) => j.status === "PENDING" || j.status === "RUNNING",
       )
         ? 1000
-        : false,
+        : 60_000, // Recheck reminders as local dates and other devices change them.
     refetchOnMount: "always",
   });
   const [jobAction, setJobAction] = useState<{ id: string; action: "retry" | "dismiss" } | null>(null),
@@ -475,7 +475,13 @@ function Detail({ id }: { id: number }) {
           </div>
           <div className="fn-plate-caption">
             <span>Latest photograph</span>
-            <Leaf size={16} />
+            <span className="fn-care-cue">
+              {data.careReminderDue && <span className="fn-care-cue-dot" aria-hidden="true" />}
+              <Leaf size={16} aria-hidden="true" />
+              <span className="fn-sr">
+                {data.careReminderDue ? "Care reminder due" : "No care reminders due"}
+              </span>
+            </span>
           </div>
           <div className="fn-care">
             <div>

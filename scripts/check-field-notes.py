@@ -9,7 +9,7 @@ from threading import Barrier
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 DB='field_gate_'+uuid.uuid4().hex[:12]
 PG='planted-field-notes-fixture'
-PORT=28081
+PORT=int(os.environ.get('FIELD_NOTES_GATE_PORT','28081'))
 API=f'http://127.0.0.1:{PORT}/api/field-notes'
 def sql(q,database=DB):
     return sp.run(['docker','exec','-i',PG,'psql','-XAtq','-v','ON_ERROR_STOP=1','-U','planted','-d',database],input=q,text=True,capture_output=True,check=True).stdout.strip()
@@ -55,6 +55,29 @@ def run():
             proc=None
         try:
             start()
+            cue=int(sql("insert into plants(name, latitude, longitude) values('Cue fern',32.8,-117.0) returning id"))
+            cue_path=f'/plants/{cue}'
+            def due(expected):
+                assert curl(cue_path)['careReminderDue'] is expected
+            due(False)  # No reminder row.
+            sql(f"insert into plant_reminder_state(plant_id,health_attention_needed) values({cue},true)")
+            due(False)  # A health flag is not a reminder.
+            sql(f"update plant_reminder_state set watering_overdue=true where plant_id={cue}")
+            due(True)   # Legacy watering flags when there is no date.
+            sql(f"update plant_reminder_state set field_next_water_check_at=now()+interval '2 days' where plant_id={cue}")
+            due(False)  # A concrete future watering date supersedes stale watering flags.
+            sql(f"""update plant_reminder_state
+                  set field_next_water_check_at=(((now() at time zone 'America/Los_Angeles')::date + time '23:59')
+                      at time zone 'America/Los_Angeles'),watering_overdue=false where plant_id={cue}""")
+            due(True)   # Due later today in the plant zone, independent of UTC day and time of day.
+            sql(f"update plant_reminder_state set field_next_water_check_at=now()-interval '2 days' where plant_id={cue}")
+            due(True)   # Past scheduled date is overdue without legacy flags.
+            sql(f"update plant_reminder_state set field_next_water_check_at=now()+interval '2 days',fertilizer_due=true where plant_id={cue}")
+            due(True)   # Due fertilizer counts; future watering does not suppress it.
+            sql(f"update plant_reminder_state set fertilizer_due=false,pruning_due=true where plant_id={cue}")
+            due(True)   # Existing prune reminder counts independently too.
+            print('PASS due-today/overdue, plant-local day, future only, no reminder, and no health-only cue',flush=True)
+            if os.environ.get('FIELD_NOTES_CARE_CUE_ONLY')=='yes':return
             plant=int(sql("insert into plants(name,species_label,location) values('Test fern','Never rename me','Test alcove') returning id"))
             sql(f"insert into plant_analyses(plant_id,analysis_type,status,watering_frequency) values({plant},'REGISTRATION','COMPLETED','weekly');insert into plant_reminder_state(plant_id,watering_due,watering_overdue,fertilizer_due,next_watering_instruction) values({plant},true,true,true,'Old instruction')")
             path=f'/plants/{plant}'; water=uuid.uuid4()

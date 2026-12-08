@@ -340,6 +340,19 @@
   color: var(--muted);
   padding: 7px 1px;
 }
+.fn-care-cue {
+  position: relative;
+  display: inline-flex;
+}
+.fn-care-cue-dot {
+  position: absolute;
+  inset-inline-start: -10px;
+  inset-block-start: 5px;
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: 50%;
+  background: #718566;
+}
 .fn-care {
   border-top: 1px solid var(--rule);
   padding: 13px 0;
