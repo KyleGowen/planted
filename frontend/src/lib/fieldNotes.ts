@@ -1,0 +1,64 @@
+export interface Specimen {
+  id: number;
+  name: string | null;
+  location?: string | null;
+  species?: string | null;
+  genus?: string | null;
+  photoUrl?: string | null;
+}
+export interface Job {
+  id: string;
+  status: "PENDING" | "RUNNING" | "FAILED" | "SAVED";
+  attempts: number;
+}
+export interface JournalEntry {
+  id: number | string;
+  note?: string | null;
+  photoUrl?: string | null;
+  createdAt: string;
+  suggestion?: string | null;
+}
+export interface PlantJournal extends Specimen {
+  history: JournalEntry[];
+  updates: Job[];
+  watering: {
+    lastWateredAt?: string | null;
+    nextWateringInstruction?: string | null;
+  };
+}
+export const plantLabel = (plant: Specimen) =>
+  plant.name || plant.species || "Unnamed plant";
+export function matchesPlant(plant: Specimen, search: string) {
+  const text = [plant.name, plant.location, plant.genus, plant.species]
+    .filter(Boolean)
+    .join(" ")
+    .toLocaleLowerCase();
+  return search
+    .toLocaleLowerCase()
+    .trim()
+    .split(/\s+/)
+    .every((word) => text.includes(word));
+}
+/** randomUUID() is unavailable on ordinary home-network HTTP; getRandomValues is not. */
+export function requestId(): string {
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 15) | 64;
+  b[8] = (b[8] & 63) | 128;
+  const h = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+export const endpoint = (id?: number) =>
+  "/api/field-notes/plants" + (id === undefined ? "" : `/${id}`);
+export async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, { cache: "no-store", ...init });
+  if (!res.ok) throw new Error(`Request failed (${res.status})`);
+  if (res.status === 204) return undefined as T;
+  const txt = await res.text();
+  return (txt ? JSON.parse(txt) : undefined) as T;
+}
+export function fileIssue(file: File): string | null {
+  if (!["image/jpeg", "image/png"].includes(file.type))
+    return "Choose a JPEG or PNG photo.";
+  if (file.size > 8 * 1024 * 1024) return "Choose a photo smaller than 8 MB.";
+  return null;
+}

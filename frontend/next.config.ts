@@ -38,7 +38,7 @@ function privateLanDevOrigins(): string[] {
 const nextConfig: NextConfig = {
   ...(isDev ? { allowedDevOrigins: privateLanDevOrigins() } : {}),
   async rewrites() {
-    if (!isDev) {
+    if (!isDev && !process.env.PLANTED_API_PROXY_ORIGIN) {
       return [];
     }
     return [

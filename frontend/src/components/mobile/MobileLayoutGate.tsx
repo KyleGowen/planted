@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { MobileShell } from "@/components/mobile/MobileShell";
 import { useIsMobile } from "@/lib/MobileLayoutContext";
@@ -15,7 +16,9 @@ import { useIsMobile } from "@/lib/MobileLayoutContext";
 export function MobileLayoutGate({ children }: { children: ReactNode }) {
   const isMobile = useIsMobile();
 
-  if (isMobile) {
+  const pathname = usePathname();
+  // The new journal supplies its own responsive layout, including mobile.
+  if (isMobile && !/^\/field-notes(?:\/|$)/.test(pathname ?? "")) {
     return <MobileShell />;
   }
 

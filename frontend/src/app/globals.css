@@ -2,6 +2,7 @@
 
 @layer base {
   :root {
+    --font-sans: system-ui, -apple-system, sans-serif;
     /* Botanical palette — light, calm, natural */
     --background: 0 0% 99%;
     --foreground: 20 6% 20%;

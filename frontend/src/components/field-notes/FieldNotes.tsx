@@ -1,0 +1,540 @@
+"use client";
+import Link from "next/link";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  BookOpen,
+  Camera,
+  Droplet,
+  Leaf,
+  Search,
+  Sprout,
+} from "lucide-react";
+import {
+  call,
+  endpoint,
+  fileIssue,
+  matchesPlant,
+  plantLabel,
+  requestId,
+  type Job,
+  type PlantJournal,
+  type Specimen,
+} from "@/lib/fieldNotes";
+import { plantImageSrc } from "@/lib/plantMediaUrl";
+
+const catalogKey = ["field-notes", "plants"];
+const detailKey = (id: number) => ["field-notes", "plant", id];
+const dateLabel = (value: string) =>
+  new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(new Date(value));
+function PlantPhoto({
+  url,
+  alt,
+  priority = false,
+}: {
+  url?: string | null;
+  alt: string;
+  priority?: boolean;
+}) {
+  const [broken, setBroken] = useState<string | null>(null);
+  const src = plantImageSrc(url);
+  // Show local originals through the same-origin proxy; do not call an external image optimizer.
+  return src && broken !== src ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={src}
+      alt={alt}
+      className="fn-photo"
+      fetchPriority={priority ? "high" : "auto"}
+      loading={priority ? "eager" : "lazy"}
+      decoding="async"
+      onError={() => setBroken(src)}
+    />
+  ) : (
+    <div className="fn-no-photo">
+      <Sprout size={44} strokeWidth={1} />
+      <span>No photo yet</span>
+    </div>
+  );
+}
+function Watered({ plant }: { plant: Specimen }) {
+  const qc = useQueryClient();
+  const [undo, setUndo] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [status, setStatus] = useState("");
+  const key = useRef<string | null>(null),
+    lock = useRef(false);
+  useEffect(() => {
+    if (!undo) return;
+    const t = window.setTimeout(() => setUndo(null), 5000);
+    return () => window.clearTimeout(t);
+  }, [undo]);
+  async function act() {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setErr("");
+    try {
+      if (undo) {
+        await call(endpoint(plant.id) + "/watered/" + undo, {
+          method: "DELETE",
+        });
+        setUndo(null);
+        setStatus("Watering undone.");
+      } else {
+        const id = key.current ?? (key.current = requestId());
+        const result = await call<{ id: string }>(
+          endpoint(plant.id) + "/watered?requestId=" + id,
+          { method: "POST" },
+        );
+        key.current = null;
+        setUndo(result.id);
+        setStatus("Watering logged.");
+      }
+      await qc.invalidateQueries({ queryKey: detailKey(plant.id) });
+    } catch {
+      setErr(
+        undo
+          ? "Could not undo. Refresh to check the journal."
+          : "Could not confirm watering. Tap again to retry.",
+      );
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="fn-water">
+      <button
+        className="fn-chip"
+        type="button"
+        onClick={act}
+        disabled={busy}
+        aria-label={
+          undo ? "Undo watering" : "Log watering for " + plantLabel(plant)
+        }
+      >
+        <Droplet size={16} />
+        {busy ? "Saving…" : undo ? "Undo watering" : "Watered"}
+      </button>
+      <span className="fn-sr" role="status">
+        {status}
+      </span>
+      {err && <small role="alert">{err}</small>}
+    </div>
+  );
+}
+function Gallery({ plants }: { plants: Specimen[] }) {
+  const [query, setQuery] = useState("");
+  const [room, setRoom] = useState("");
+  const rooms = Array.from(
+    new Set(
+      plants
+        .map((p) => p.location)
+        .filter((loc): loc is string => Boolean(loc)),
+    ),
+  ).sort();
+  const visible = plants.filter(
+    (p) => matchesPlant(p, query) && (!room || room === p.location),
+  );
+  return (
+    <>
+      <header className="fn-heading">
+        <p className="fn-key">The home collection</p>
+        <h1>Plant gallery</h1>
+        <p>Photos and field notes from around the house.</p>
+      </header>
+      <div className="fn-tools">
+        <label className="fn-search">
+          <Search size={17} />
+          <input
+            type="search"
+            aria-label="Search plant name, room, genus or species"
+            placeholder="Find a plant or room"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </label>
+        <select
+          aria-label="Filter by room"
+          value={room}
+          onChange={(e) => setRoom(e.target.value)}
+        >
+          <option value="">All rooms</option>
+          {rooms.map((r) => (
+            <option key={r}>{r}</option>
+          ))}
+        </select>
+      </div>
+      <div className="fn-rule">
+        <span>
+          {visible.length} {visible.length === 1 ? "plant" : "plants"}
+        </span>
+      </div>
+      <div className="fn-grid">
+        {visible.map((p, i) => (
+          <article className="fn-card" key={p.id}>
+            <Link
+              href={"/field-notes/" + p.id}
+              aria-label={"Open journal for " + plantLabel(p)}
+            >
+              <div className="fn-image">
+                <PlantPhoto
+                  url={p.photoUrl}
+                  alt={plantLabel(p)}
+                  priority={i === 0}
+                />
+              </div>
+              <div className="fn-caption">
+                <div>
+                  <p className="fn-key">{p.location || "At home"}</p>
+                  <h2>{plantLabel(p)}</h2>
+                </div>
+                <ArrowUpRight size={19} />
+              </div>
+            </Link>
+            <Watered plant={p} />
+          </article>
+        ))}
+      </div>
+      {!visible.length && (
+        <p>
+          {plants.length
+            ? "No plants match that search."
+            : "No plants in this collection yet."}
+        </p>
+      )}
+    </>
+  );
+}
+function AddUpdate({ id }: { id: number }) {
+  const qc = useQueryClient();
+  const [note, setNote] = useState(""),
+    [photo, setPhoto] = useState<File | null>(null),
+    [busy, setBusy] = useState(false),
+    [err, setErr] = useState(""),
+    [message, setMessage] = useState("");
+  const key = useRef<string | null>(null),
+    lock = useRef(false),
+    input = useRef<HTMLInputElement>(null);
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (lock.current || (!note.trim() && !photo)) return;
+    lock.current = true;
+    setBusy(true);
+    setErr("");
+    setMessage("");
+    try {
+      const data = new FormData();
+      data.append("requestId", key.current ?? (key.current = requestId()));
+      if (note.trim()) data.append("note", note.trim());
+      if (photo) data.append("photo", photo);
+      const accepted = await call<Job>(endpoint(id) + "/updates", {
+        method: "POST",
+        body: data,
+      });
+      key.current = null;
+      setNote("");
+      setPhoto(null);
+      if (input.current) input.current.value = "";
+      setMessage(
+        accepted.status === "SAVED"
+          ? "Update saved."
+          : "Update received. You can leave this page.",
+      );
+      await qc.invalidateQueries({ queryKey: detailKey(id) });
+    } catch {
+      setErr(
+        "Could not confirm your update. Your inputs are still here; try again.",
+      );
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+  return (
+    <form className="fn-composer" onSubmit={submit}>
+      <div className="fn-section-label">
+        <BookOpen size={18} />
+        <p className="fn-key">In the field</p>
+      </div>
+      <h2>Add an update</h2>
+      <label htmlFor="fn-note">What did you notice?</label>
+      <textarea
+        id="fn-note"
+        maxLength={180}
+        rows={3}
+        placeholder="A new leaf, a dry top inch, a change in light…"
+        value={note}
+        disabled={busy}
+        onChange={(e) => {
+          key.current = null;
+          setNote(e.target.value);
+          setMessage("");
+        }}
+      />
+      <p className="fn-hint">
+        Type or use keyboard dictation. A note or a photo is enough.
+      </p>
+      <label className="fn-file" htmlFor="fn-photo">
+        <Camera size={17} />
+        {photo ? photo.name : "Add a photo"}
+        <input
+          id="fn-photo"
+          ref={input}
+          type="file"
+          accept="image/jpeg,image/png"
+          disabled={busy}
+          onChange={(e) => {
+            const f = e.target.files?.[0] ?? null;
+            const issue = f ? fileIssue(f) : null;
+            setErr(issue ?? "");
+            setMessage("");
+            setPhoto(issue ? null : f);
+            key.current = null;
+            if (issue) e.target.value = "";
+          }}
+        />
+      </label>
+      <div className="fn-actions">
+        <button
+          className="fn-primary"
+          type="submit"
+          disabled={busy || (!note.trim() && !photo)}
+        >
+          {busy ? "Sending…" : "Save update"}
+        </button>
+        <span className="fn-hint">
+          {photo ? "Photo attached" : "JPEG or PNG · 8 MB max"}
+        </span>
+      </div>
+      <p
+        role={err ? "alert" : "status"}
+        className={err ? "fn-error" : "fn-status"}
+      >
+        {err || message}
+      </p>
+    </form>
+  );
+}
+function Detail({ id }: { id: number }) {
+  const qc = useQueryClient();
+  const q = useQuery({
+    queryKey: detailKey(id),
+    queryFn: () => call<PlantJournal>(endpoint(id)),
+    refetchInterval: (state) =>
+      state.state.data?.updates.some(
+        (j) => j.status === "PENDING" || j.status === "RUNNING",
+      )
+        ? 1000
+        : false,
+    refetchOnMount: "always",
+  });
+  const [retrying, setRetrying] = useState(""),
+    [error, setError] = useState("");
+  const data = q.data;
+  const photoUrl = data?.photoUrl;
+  useEffect(() => {
+    if (photoUrl) void qc.invalidateQueries({ queryKey: catalogKey });
+  }, [photoUrl, qc]);
+  if (!data)
+    return (
+      <div role="status">
+        {q.isError ? "Could not load this plant." : "Opening field notes…"}{" "}
+        {q.isError && (
+          <button className="fn-chip" onClick={() => q.refetch()}>
+            Try again
+          </button>
+        )}
+      </div>
+    );
+  const jobs = data.updates.filter((j) => j.status !== "SAVED");
+  async function retry(j: Job) {
+    setRetrying(j.id);
+    setError("");
+    try {
+      await call(endpoint(id) + "/updates/" + j.id + "/retry", {
+        method: "POST",
+      });
+      await qc.invalidateQueries({ queryKey: detailKey(id) });
+    } catch {
+      setError("Could not restart this update. Try again.");
+    } finally {
+      setRetrying("");
+    }
+  }
+  return (
+    <>
+      <div className="fn-detail-nav">
+        <Link className="fn-back" href="/field-notes">
+          <ArrowLeft size={15} />
+          Gallery
+        </Link>
+        <a className="fn-jump fn-primary" href="#fn-note">
+          Add update
+        </a>
+      </div>
+      <header className="fn-heading fn-detail-heading">
+        <p className="fn-key">{data.location || "At home"} · Plant journal</p>
+        <h1>{plantLabel(data)}</h1>
+        {data.species && (
+          <p>
+            <i>{data.species}</i>
+          </p>
+        )}
+      </header>
+      <div className="fn-detail-grid">
+        <div className="fn-plate">
+          <div className="fn-hero">
+            <PlantPhoto url={data.photoUrl} alt={plantLabel(data)} priority />
+          </div>
+          <div className="fn-plate-caption">
+            <span>Latest photograph</span>
+            <Leaf size={16} />
+          </div>
+          <div className="fn-care">
+            <div>
+              <h3>Watering</h3>
+              <p>
+                {data.watering?.lastWateredAt
+                  ? "Last watered " + dateLabel(data.watering.lastWateredAt)
+                  : "No watering logged yet."}
+              </p>
+              {data.watering?.nextWateringInstruction && (
+                <p>{data.watering.nextWateringInstruction}</p>
+              )}
+            </div>
+            <Watered plant={data} />
+          </div>
+        </div>
+        <AddUpdate id={id} />
+      </div>
+      <section className="fn-journal">
+        <p className="fn-key">Chronology</p>
+        <h2>Care history</h2>
+        {jobs.length > 0 && (
+          <div className="fn-jobs" aria-live="polite">
+            {jobs.map((j) => (
+              <div key={j.id} className="fn-job">
+                <strong>
+                  {j.status === "FAILED"
+                    ? "Update not saved"
+                    : "Update pending"}
+                </strong>
+                <p>
+                  {j.status === "FAILED"
+                    ? "Nothing was added to history. Your inputs are kept for retry."
+                    : "Analysis is in progress. History stays unchanged until the update is ready."}
+                </p>
+                {j.status === "FAILED" && (
+                  <button
+                    className="fn-chip"
+                    onClick={() => retry(j)}
+                    disabled={Boolean(retrying)}
+                  >
+                    {retrying === j.id ? "Retrying…" : "Retry update"}
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+        {error && <p role="alert">{error}</p>}
+        {data.history.length === 0 ? (
+          <p className="fn-hint">No entries yet.</p>
+        ) : (
+          <ol>
+            {data.history.map((h) => (
+              <li key={h.id}>
+                <time dateTime={h.createdAt}>{dateLabel(h.createdAt)}</time>
+                <div>
+                  <p>{h.note || "Photo update"}</p>
+                  {h.photoUrl && (
+                    <div className="fn-thumb">
+                      <PlantPhoto
+                        url={h.photoUrl}
+                        alt="Photo saved with this entry"
+                      />
+                    </div>
+                  )}
+                  {h.suggestion && (
+                    <div className="fn-suggestion">
+                      <span className="fn-key">Care suggestion</span>
+                      <p>{h.suggestion}</p>
+                    </div>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+    </>
+  );
+}
+export function FieldNotes({ plantId }: { plantId?: number }) {
+  const q = useQuery({
+    queryKey: catalogKey,
+    queryFn: () => call<Specimen[]>(endpoint()),
+  });
+  return (
+    <>
+      <div className="fn-shell">
+        <aside className="fn-sidebar">
+          <Link className="fn-brand" href="/field-notes">
+            <Sprout aria-hidden size={27} strokeWidth={1.5} />
+            Planted<span>Field Notes</span>
+          </Link>
+          <nav aria-label="Plant collection">
+            <Link
+              className={"fn-all " + (!plantId ? "active" : "")}
+              href="/field-notes"
+              aria-current={!plantId ? "page" : undefined}
+            >
+              Plant gallery
+            </Link>
+            <p className="fn-key">Your plants</p>
+            {q.data?.map((p) => (
+              <Link
+                className={
+                  "fn-side-plant " + (p.id === plantId ? "active" : "")
+                }
+                href={"/field-notes/" + p.id}
+                key={p.id}
+                aria-current={p.id === plantId ? "page" : undefined}
+              >
+                <span>{plantLabel(p)}</span>
+                <small>{p.location}</small>
+              </Link>
+            ))}
+          </nav>
+        </aside>
+        <main id="journal-content" className="fn-main">
+          {plantId ? (
+            <Detail key={plantId} id={plantId} />
+          ) : q.data ? (
+            <Gallery plants={q.data} />
+          ) : (
+            <div role="status">
+              {q.isError
+                ? "Could not load your gallery."
+                : "Loading the gallery…"}{" "}
+              {q.isError && (
+                <button className="fn-chip" onClick={() => q.refetch()}>
+                  Try again
+                </button>
+              )}
+            </div>
+          )}
+        </main>
+      </div>
+    </>
+  );
+}

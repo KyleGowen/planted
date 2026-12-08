@@ -1,0 +1,256 @@
+/** Real, headless Chromium smoke test. Never run against the household library. */
+import { spawn } from "node:child_process";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import assert from "node:assert/strict";
+
+if (process.env.PLANTED_E2E_CONFIRM_SYNTHETIC !== "yes")
+  throw Error(
+    "Set PLANTED_E2E_CONFIRM_SYNTHETIC=yes for the isolated synthetic fixture only.",
+  );
+const origin = new URL(
+  process.env.FIELD_NOTES_TEST_URL ?? "http://127.0.0.1:23000",
+);
+if (
+  origin.protocol !== "http:" ||
+  origin.port !== "23000" ||
+  !/^(127\.0\.0\.1|192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(
+    origin.hostname,
+  )
+)
+  throw Error("Use a local synthetic preview on port 23000.");
+const list = await fetch(new URL("/api/field-notes/plants", origin)).then((r) =>
+  r.json(),
+);
+assert.equal(list.find((p) => p.id === 1)?.name, "Window fern");
+assert.equal(list.find((p) => p.id === 2)?.name, "Kitchen pothos");
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const profile = await mkdtemp(join(tmpdir(), "planted-synthetic-chrome-"));
+const ch = spawn(
+  process.env.CHROME_BIN ??
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  [
+    "--headless",
+    "--remote-debugging-pipe",
+    "--disable-extensions",
+    "--disable-background-networking",
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--user-data-dir=" + profile,
+    "about:blank",
+  ],
+  { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] },
+);
+let seq = 0,
+  buffer = "";
+const pending = new Map();
+const timer = setTimeout(() => {
+  ch.kill("SIGTERM");
+  process.exitCode = 1;
+}, 160_000);
+ch.stdio[4].setEncoding("utf8").on("data", (s) => {
+  buffer += s;
+  while (buffer.includes("\0")) {
+    const i = buffer.indexOf("\0"),
+      m = JSON.parse(buffer.slice(0, i));
+    buffer = buffer.slice(i + 1);
+    if (m.id && pending.has(m.id)) {
+      const [res, rej] = pending.get(m.id);
+      pending.delete(m.id);
+      if (m.error) rej(Error(m.error.message));
+      else res(m.result);
+    }
+  }
+});
+ch.on("exit", () => {
+  for (const [, rej] of pending.values()) rej(Error("Chrome exited."));
+  pending.clear();
+});
+function cmd(method, params = {}, sessionId) {
+  return new Promise((resolve, reject) => {
+    const id = ++seq;
+    pending.set(id, [resolve, reject]);
+    ch.stdio[3].write(JSON.stringify({ id, method, params, sessionId }) + "\0");
+  });
+}
+const shotDir = process.env.FIELD_NOTES_SCREENSHOTS;
+if (shotDir) await mkdir(shotDir, { recursive: true });
+async function test(mode, id, plant, width, height) {
+  const { targetId } = await cmd("Target.createTarget", { url: "about:blank" });
+  const { sessionId } = await cmd("Target.attachToTarget", {
+    targetId,
+    flatten: true,
+  });
+  const c = (m, p) => cmd(m, p, sessionId);
+  await c("Page.enable");
+  await c("Runtime.enable");
+  await c("Emulation.setDeviceMetricsOverride", {
+    width,
+    height,
+    deviceScaleFactor: 1,
+    mobile: mode === "phone",
+  });
+  if (mode === "phone")
+    await c("Emulation.setTouchEmulationEnabled", {
+      enabled: true,
+      maxTouchPoints: 5,
+    });
+  async function js(expression) {
+    const v = await c("Runtime.evaluate", {
+      expression,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    if (v.exceptionDetails)
+      throw Error(
+        v.exceptionDetails.exception?.description ?? v.exceptionDetails.text,
+      );
+    return v.result.value;
+  }
+  async function until(expr, timeout = 15000) {
+    const end = Date.now() + timeout;
+    let seen;
+    while (Date.now() < end) {
+      try {
+        seen = await js(expr);
+        if (seen) return seen;
+      } catch {}
+      await wait(110);
+    }
+    throw Error(
+      mode +
+        " timed out: " +
+        expr +
+        " in " +
+        (await js("document.body.innerText")).slice(-900),
+    );
+  }
+  async function shot(name) {
+    if (shotDir) {
+      const { data } = await c("Page.captureScreenshot", { format: "png" });
+      await writeFile(
+        join(shotDir, mode + "-" + name + ".png"),
+        Buffer.from(data, "base64"),
+      );
+    }
+  }
+  const target = new URL("/field-notes", origin).href;
+  await c("Page.navigate", { url: target });
+  await until(
+    `document.querySelector('[aria-label="Open journal for ${plant}"] img')?.naturalWidth > 0`,
+    45000,
+  );
+  assert.equal(
+    await js("document.documentElement.scrollWidth <= innerWidth+1"),
+    true,
+  );
+  await shot("gallery");
+  await js(
+    `document.querySelector('[aria-label="Open journal for ${plant}"]').click()`,
+  );
+  await until(
+    `document.querySelector('h1')?.textContent===${JSON.stringify(plant)} && !!document.querySelector('textarea')`,
+  );
+  await shot("journal");
+  if (mode === "phone") {
+    await js("document.querySelector('a.fn-jump').click()");
+    await until("document.activeElement?.id==='fn-note'");
+  }
+  assert.equal(
+    await js("document.documentElement.scrollWidth <= innerWidth+1"),
+    true,
+  );
+  await js(
+    `document.querySelector('[aria-label="Log watering for ${plant}"]').click()`,
+  );
+  await until(`!!document.querySelector('[aria-label="Undo watering"]')`);
+  await js(`document.querySelector('[aria-label="Undo watering"]').click()`);
+  await until(
+    `document.querySelector('.fn-water [role=status]')?.textContent==='Watering undone.'`,
+  );
+  async function sendNote(note) {
+    await js(
+      `{const t=document.querySelector('textarea');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(t,${JSON.stringify(note)});t.dispatchEvent(new Event('input',{bubbles:true}));}`,
+    );
+    await until(`!document.querySelector('button[type=submit]').disabled`);
+    await js("document.querySelector('button[type=submit]').click()");
+  }
+  const note = mode + " browser fixture " + Date.now();
+  if (mode === "phone") {
+    // Re-encode our generated fixture illustration as a small phone-upload PNG.
+    await js(
+      `(async()=>{const image=document.querySelector('.fn-hero img');await image.decode();const canvas=document.createElement('canvas');canvas.width=360;canvas.height=270;canvas.getContext('2d').drawImage(image,0,0,360,270);const blob=await new Promise(r=>canvas.toBlob(r,'image/png'));const transfer=new DataTransfer();transfer.items.add(new File([blob],'fixture-plant.png',{type:'image/png'}));const input=document.querySelector('input[type=file]');input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));})()`,
+    );
+    await until(
+      "document.querySelector('.fn-file')?.textContent.includes('fixture-plant.png')",
+    );
+  }
+  await sendNote(note);
+  await until(
+    `document.querySelector('.fn-composer [role=status]')?.textContent.includes('received') || document.querySelector('.fn-composer [role=status]')?.textContent.includes('saved')`,
+  );
+  // Leave the journal, come back, and verify the saved observation and distinct advice.
+  await js('document.querySelector("a.fn-back").click()');
+  await until("document.querySelector('h1')?.textContent==='Plant gallery'");
+  await js(
+    `document.querySelector('[aria-label="Open journal for ${plant}"]').click()`,
+  );
+  await until(
+    `Array.from(document.querySelectorAll('.fn-journal li')).some(e=>e.textContent.includes(${JSON.stringify(note)}) && e.querySelector('.fn-suggestion'))`,
+    25000,
+  );
+  if (mode === "phone")
+    await until(
+      `Array.from(document.querySelectorAll(".fn-journal li")).some(e=>e.textContent.includes(${JSON.stringify(note)}) && e.querySelector("img")?.naturalWidth > 0)`,
+    );
+  if (mode === "desktop") {
+    const prior = await js(
+      "document.querySelectorAll('.fn-job button').length",
+    );
+    const failed = "[fixture:offline]";
+    await sendNote(failed);
+    await until(
+      `document.querySelectorAll('.fn-job button').length > ${prior}`,
+      30000,
+    );
+    const before = await fetch(
+      new URL("/api/field-notes/plants/" + id, origin),
+    ).then((r) => r.json());
+    const failedJobs = before.updates.filter((j) => j.status === "FAILED");
+    assert(failedJobs.length > 0);
+    assert(!before.history.some((h) => h.note === failed));
+    await js(
+      "[...document.querySelectorAll('.fn-job button')].find(b=>b.textContent==='Retry update').click()",
+    );
+    await wait(1000);
+    const after = await fetch(
+      new URL("/api/field-notes/plants/" + id, origin),
+    ).then((r) => r.json());
+    assert.equal(after.updates.length, before.updates.length);
+    assert(
+      after.updates.some(
+        (j) => j.id === failedJobs[0].id && j.status !== "FAILED",
+      ),
+    );
+    console.log("Failure stayed out of history and retry reused its job.");
+  }
+  await cmd("Target.closeTarget", { targetId });
+  console.log(
+    `${mode} ${width}×${height}: gallery image, journal, watering/undo, note submit, navigate away and recover, advice, no horizontal overflow PASS`,
+  );
+}
+try {
+  await test("desktop", 1, "Window fern", 1440, 900);
+  await test("phone", 2, "Kitchen pothos", 390, 844);
+} finally {
+  clearTimeout(timer);
+  ch.kill("SIGTERM");
+  await wait(350);
+  await rm(profile, {
+    recursive: true,
+    force: true,
+    maxRetries: 3,
+    retryDelay: 100,
+  });
+}
