@@ -2,7 +2,7 @@
 
 An opt-in route, **/field-notes**, and a Spring API under **/api/field-notes**. Legacy screens and routes remain available. Existing plant identity is read-only in this flow.
 
-**Try it:** open a plant. Tap **Watered**, then **Undo**; check the journal and next watering date. Add a short note, an optional JPEG/PNG, or just the photo. On phone, keyboard dictation works in the note field. Navigate away and return: the pending update belongs to the plant on the server. Once analysis succeeds, history, advice and any new hero image appear together.
+**Try it:** open a plant. Tap **Watered**, then **Undo**; check the journal and next watering date. Add a short note, an optional JPEG/PNG, or just the photo. On phone, the note field supports keyboard dictation. On a phone, **Add update** opens the composer and focuses the note for fast keyboard entry without launching the camera. **Take photo** is the first and primary attachment action; it requests the phone's native camera. **Choose photo** is the separate saved-image picker. Both accept JPEG or PNG up to 8 MB. Either shows a local draft preview and uploads only on **Save update**. Browser and device settings can affect whether Take photo opens the rear camera directly or presents a choice. Navigate away and return: the pending update belongs to the plant on the server. Once analysis succeeds, history, advice and any new hero image appear together.
 
 ### Verification environment (synthetic data only)
 
@@ -46,7 +46,7 @@ Open **http://LAN_IP:23000/field-notes** from the same Wi-Fi. Entries persist in
 ### Regression gates
 
 - From root: `python3 scripts/check-field-notes.py`. Requires the named synthetic container and packaged jar above. Uses a separate random database and API port 28081, simulates a failed transaction **after image insertion and hero update**, verifies rollback and retained input, retries, compares returned photo bytes, and kills/restarts an isolated JVM. One lease can take 60 seconds to expire. No real OpenAI call.
-- Frontend: `npm test`, `npx tsc --noEmit`, and `node scripts/field-notes-browser.mjs` from `frontend/` using its documented environment variables and the isolated preview. Only use the browser test on demo plants; it creates journal entries. Mobile viewport is an emulator, not evidence about an actual handset or microphone.
+- Frontend: `npm test`, `npx tsc --noEmit`, and `node scripts/field-notes-browser.mjs` from `frontend/` using its documented environment variables and the isolated preview. Only use the browser test on demo plants; it creates journal entries. Chrome mobile emulation checks both attachment inputs and multipart submission, but does not exercise the native camera. On a real phone on the same Wi-Fi, open a sample plant, tap **Add update → Take photo**, capture and accept a fresh non-private photo, and check the draft preview. Cancel a second capture and confirm your note and first photo are still present. Test **Choose photo** separately, then **Save update**. Desktop should still only show its original file picker. Record which phone/browser you tested and whether it opened the camera directly or offered an OS picker. Native capture uses the file input, not in-browser microphone or getUserMedia permissions.
 
 ### Durability and limits
 

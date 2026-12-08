@@ -361,6 +361,10 @@
   font-size: 14px;
   word-break: break-word;
 }
+.fn-photo-actions,
+.fn-photo-preview {
+  display: none;
+}
 .fn-file:focus-within {
   outline: 2px solid #867544;
 }
@@ -494,6 +498,52 @@
   .fn-main {
     padding: 22px 18px calc(100px + env(safe-area-inset-bottom, 0px));
   }
+  .fn-photo-actions {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 16px;
+  }
+  .fn-file.fn-desktop-photo {
+    display: none;
+  }
+  #fn-update-composer {
+    scroll-margin-top: 16px;
+  }
+  .fn-photo-actions .fn-camera-capture {
+    display: inline-flex;
+    padding-inline: 12px;
+    border: 1px solid #b6c8b3;
+    border-radius: 7px;
+    background: #e3eddf;
+    color: var(--deep);
+    font-weight: 600;
+  }
+  .fn-photo-preview {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 6px 0 12px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .fn-photo-preview img {
+    flex: none;
+    width: 64px;
+    height: 64px;
+    object-fit: cover;
+    border: 1px solid var(--rule);
+    border-radius: 7px;
+  }
+  .fn-photo-preview figcaption {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .fn-photo-preview button {
+    display: block;
+    min-height: 32px;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
   .fn-mobile-dock {
     position: fixed;
     inset: auto 0 0;
@@ -506,7 +556,7 @@
     border-top: 1px solid var(--rule);
   }
   /* Free the full editing viewport for the native keyboard and form controls. */
-  .fn-shell:has(.fn-composer:focus-within) .fn-mobile-dock {
+  .fn-shell:has(.fn-composer :focus) .fn-mobile-dock {
     visibility: hidden;
   }
   .fn-gallery-mobile {

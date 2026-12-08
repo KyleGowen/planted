@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -220,13 +220,29 @@ function Gallery({ plants }: { plants: Specimen[] }) {
 function AddUpdate({ id }: { id: number }) {
   const qc = useQueryClient();
   const [note, setNote] = useState(""),
-    [photo, setPhoto] = useState<File | null>(null),
+    [photo, setPhoto] = useState<{ file: File; preview: string } | null>(null),
     [busy, setBusy] = useState(false),
     [err, setErr] = useState(""),
     [message, setMessage] = useState("");
   const key = useRef<string | null>(null),
-    lock = useRef(false),
-    input = useRef<HTMLInputElement>(null);
+    lock = useRef(false);
+  const previewUrl = photo?.preview;
+  useEffect(
+    () => () => { if (previewUrl) URL.revokeObjectURL(previewUrl); },
+    [previewUrl],
+  );
+  function selectPhoto(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.currentTarget.files?.[0];
+    // Draft state, not the browser input, owns the attachment. The same file can be chosen again.
+    e.currentTarget.value = "";
+    if (!file) return; // Cancelling either native picker leaves the entire draft intact.
+    const issue = fileIssue(file);
+    setErr(issue ?? "");
+    if (issue) return;
+    setMessage("");
+    key.current = null;
+    setPhoto({ file, preview: URL.createObjectURL(file) });
+  }
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (lock.current || (!note.trim() && !photo)) return;
@@ -238,7 +254,7 @@ function AddUpdate({ id }: { id: number }) {
       const data = new FormData();
       data.append("requestId", key.current ?? (key.current = requestId()));
       if (note.trim()) data.append("note", note.trim());
-      if (photo) data.append("photo", photo);
+      if (photo) data.append("photo", photo.file);
       const accepted = await call<Job>(endpoint(id) + "/updates", {
         method: "POST",
         body: data,
@@ -246,7 +262,6 @@ function AddUpdate({ id }: { id: number }) {
       key.current = null;
       setNote("");
       setPhoto(null);
-      if (input.current) input.current.value = "";
       setMessage(
         accepted.status === "SAVED"
           ? "Update saved."
@@ -263,12 +278,62 @@ function AddUpdate({ id }: { id: number }) {
     }
   }
   return (
-    <form className="fn-composer" onSubmit={submit}>
+    <form
+      className="fn-composer"
+      id="fn-update-composer"
+      aria-labelledby="fn-composer-heading"
+      onSubmit={submit}
+    >
       <div className="fn-section-label">
         <BookOpen size={18} />
         <p className="fn-key">In the field</p>
       </div>
-      <h2>Add an update</h2>
+      <h2 id="fn-composer-heading">Add an update</h2>
+      <div className="fn-photo-actions">
+        <label className="fn-file fn-camera-capture" htmlFor="fn-camera">
+          <Camera size={17} aria-hidden="true" />
+          Take photo
+          <input
+            id="fn-camera"
+            type="file"
+            accept="image/*"
+            capture="environment"
+            disabled={busy}
+            onChange={selectPhoto}
+          />
+        </label>
+        <label className="fn-file" htmlFor="fn-photo">
+          <ImageIcon size={17} aria-hidden="true" />
+          Choose photo
+          <input
+            id="fn-photo"
+            type="file"
+            accept="image/jpeg,image/png"
+            disabled={busy}
+            onChange={selectPhoto}
+          />
+        </label>
+      </div>
+      {photo && (
+        <figure className="fn-photo-preview">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={photo.preview} alt="Draft photo" />
+          <figcaption>
+            {photo.file.name}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                key.current = null;
+                setPhoto(null);
+                setErr("");
+              }}
+            >
+              Remove photo
+            </button>
+          </figcaption>
+        </figure>
+      )}
       <label htmlFor="fn-note">What did you notice?</label>
       <textarea
         id="fn-note"
@@ -286,24 +351,15 @@ function AddUpdate({ id }: { id: number }) {
       <p className="fn-hint">
         Type or use keyboard dictation. A note or a photo is enough.
       </p>
-      <label className="fn-file" htmlFor="fn-photo">
-        <Camera size={17} />
-        {photo ? photo.name : "Add a photo"}
+      <label className="fn-file fn-desktop-photo" htmlFor="fn-photo-desktop">
+        <Camera size={17} aria-hidden="true" />
+        {photo ? photo.file.name : "Add a photo"}
         <input
-          id="fn-photo"
-          ref={input}
+          id="fn-photo-desktop"
           type="file"
           accept="image/jpeg,image/png"
           disabled={busy}
-          onChange={(e) => {
-            const f = e.target.files?.[0] ?? null;
-            const issue = f ? fileIssue(f) : null;
-            setErr(issue ?? "");
-            setMessage("");
-            setPhoto(issue ? null : f);
-            key.current = null;
-            if (issue) e.target.value = "";
-          }}
+          onChange={selectPhoto}
         />
       </label>
       <div className="fn-actions">
@@ -518,12 +574,12 @@ function MobileGalleryNav({ gallery }: { gallery: boolean }) {
         <button
           type="button"
           className="fn-mobile-update"
-          aria-controls="fn-note"
+          aria-controls="fn-update-composer"
           onClick={() => {
-            const note = document.getElementById("fn-note");
-            // Focus during the tap, not in a timer, so phones can open the keyboard.
-            note?.focus({ preventScroll: true });
-            note?.scrollIntoView({ block: "start" });
+            const composer = document.getElementById("fn-update-composer");
+            // Open the keyboard on the tap, keeping camera actions above the note in view.
+            document.getElementById("fn-note")?.focus({ preventScroll: true });
+            composer?.scrollIntoView({ block: "start" });
           }}
         >
           <NotebookPen aria-hidden="true" size={19} />

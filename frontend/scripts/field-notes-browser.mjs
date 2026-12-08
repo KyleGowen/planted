@@ -268,9 +268,75 @@ async function test(mode, id, plant, width, height) {
       const [x, y] = await js(`(() => {const r=document.querySelector('.fn-mobile-update').getBoundingClientRect();return [Math.round(r.x+r.width/2),Math.round(r.y+r.height/2)];})()`);
       await c("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{x,y}] });
       await c("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-      await until("document.activeElement?.id==='fn-note' && getComputedStyle(document.querySelector('.fn-mobile-dock')).visibility==='hidden' && document.querySelector('#fn-note').getBoundingClientRect().top >= 0");
+      await until("document.activeElement?.id==='fn-note' && document.querySelector('.fn-camera-capture').getBoundingClientRect().top >= 0 && document.querySelector('.fn-camera-capture').getBoundingClientRect().bottom < innerHeight && getComputedStyle(document.querySelector('.fn-mobile-dock')).visibility==='hidden'");
       await js("document.activeElement.blur()");
       await until("getComputedStyle(document.querySelector('.fn-mobile-dock')).visibility==='visible'");
+      assert.equal(await js(`(() => {
+        const camera = document.querySelector('#fn-camera');
+        const library = document.querySelector('#fn-photo');
+        const cameraLabel = camera.labels[0];
+        const libraryLabel = library.labels[0];
+        return cameraLabel === document.querySelector('.fn-photo-actions').firstElementChild &&
+          cameraLabel.getBoundingClientRect().top < document.querySelector('#fn-note').getBoundingClientRect().top &&
+          cameraLabel.getClientRects().length > 0 && cameraLabel.textContent.trim() === "Take photo" &&
+          getComputedStyle(cameraLabel).backgroundColor !== getComputedStyle(libraryLabel).backgroundColor &&
+          camera.accept === "image/*" && camera.getAttribute("capture") === "environment" &&
+          !library.hasAttribute("capture") && libraryLabel.innerText.trim() === "Choose photo";
+      })()`), true);
+      await js(`(() => {
+        window.fixturePhotoPosts = [];
+        const realFetch = window.fetch;
+        window.fetch = async (url, options) => {
+          if (typeof url === "string" && url.endsWith("/updates") && options?.method === "POST") {
+            const body = options.body;
+            const file = body.get("photo");
+            window.fixturePhotoPosts.push({ name: file?.name, type: file?.type, size: file?.size, note: body.get("note") });
+            return new Response(JSON.stringify({ id: body.get("requestId"), status: "PENDING", attempts: 0 }), { status: 202 });
+          }
+          return realFetch(url, options);
+        };
+        const note = document.querySelector('#fn-note');
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(note, "Keep this test note");
+        note.dispatchEvent(new Event("input", { bubbles: true }));
+      })()`);
+      async function attach(selector, filename) {
+        await js(`(async () => {
+          const canvas = document.createElement("canvas");
+          canvas.width = canvas.height = 48;
+          const context = canvas.getContext("2d");
+          context.fillStyle = "#456952";
+          context.fillRect(0, 0, 48, 48);
+          const jpeg = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg"));
+          const files = new DataTransfer();
+          files.items.add(new File([jpeg], ${JSON.stringify(filename)}, {type:"image/jpeg"}));
+          const input = document.querySelector(${JSON.stringify(selector)});
+          input.files = files.files;
+          input.dispatchEvent(new Event("change", {bubbles:true}));
+        })()`);
+        await until(`document.querySelector('.fn-photo-preview figcaption')?.textContent.includes(${JSON.stringify(filename)}) && document.querySelector('.fn-photo-preview img')?.naturalWidth===48`);
+        assert.equal(await js(`document.querySelector(${JSON.stringify(selector)}).value`), "");
+      }
+      await attach("#fn-camera", "fixture-fresh.jpg");
+      await js("document.querySelector('#fn-camera').dispatchEvent(new Event('cancel',{bubbles:true}));document.querySelector('#fn-camera').dispatchEvent(new Event('change',{bubbles:true}));");
+      assert.equal(await js("document.querySelector('#fn-note').value"), "Keep this test note");
+      assert.equal(await js("document.querySelector('.fn-photo-preview figcaption').textContent.includes('fixture-fresh.jpg')"), true);
+      const firstPreview = await js("document.querySelector('.fn-photo-preview img').src");
+      await attach("#fn-camera", "fixture-fresh.jpg");
+      assert.notEqual(await js("document.querySelector('.fn-photo-preview img').src"), firstPreview);
+      assert.equal(await js("window.fixturePhotoPosts.length"), 0);
+      await js("document.querySelector('button[type=submit]').click()");
+      await until("!document.querySelector('.fn-photo-preview') && document.querySelector('.fn-composer [role=status]')?.textContent.includes('received')");
+      await attach("#fn-photo", "fixture-library.jpg");
+      assert.equal(await js("window.fixturePhotoPosts.length"), 1);
+      await js("document.querySelector('button[type=submit]').click()");
+      await until("window.fixturePhotoPosts.length===2 && !document.querySelector('.fn-photo-preview')");
+      const photoRequests = await js("window.fixturePhotoPosts");
+      assert.deepEqual(photoRequests.map(p=>[p.name,p.type,p.note]), [
+        ["fixture-fresh.jpg","image/jpeg","Keep this test note"],
+        ["fixture-library.jpg","image/jpeg",null],
+      ]);
+      assert(photoRequests.every(p=>p.size>0));
+      console.log(`${width}×${height}: camera-first, both previews, cancel, reselect, explicit multipart Save PASS (uploads intercepted)`);
       await js("document.querySelector('.fn-gallery-mobile a').click()");
       await until("document.querySelector('.fn-gallery-mobile a')?.getAttribute('aria-current') === 'page' && document.querySelector('h1')?.textContent === 'Plant gallery' && !document.querySelector('.fn-mobile-update') && !!document.querySelector('.fn-gallery-mobile [aria-label=\"Frame mode\"]')");
       assert.deepEqual(await tabSlots(), gallerySlots);
@@ -278,6 +344,8 @@ async function test(mode, id, plant, width, height) {
     } else {
       assert.equal(await js("document.querySelector('.fn-mobile-dock').getClientRects().length"), 0);
       assert.equal(await js("document.querySelector('.fn-detail-nav > .fn-back').getClientRects().length"), 1);
+      assert.equal(await js("document.querySelector('#fn-camera').getClientRects().length"), 0);
+      assert.equal(await js("document.querySelector('#fn-photo-desktop').labels[0].innerText.trim()"), "Add a photo");
     }
     await cmd("Target.closeTarget", { targetId });
     console.log(`${mode} ${width}×${height}: keyboard focus, sage ring, search and room filter PASS`);
@@ -317,10 +385,10 @@ async function test(mode, id, plant, width, height) {
   if (mode === "phone") {
     // Re-encode our generated fixture illustration as a small phone-upload PNG.
     await js(
-      `(async()=>{const image=document.querySelector('.fn-hero img');await image.decode();const canvas=document.createElement('canvas');canvas.width=360;canvas.height=270;canvas.getContext('2d').drawImage(image,0,0,360,270);const blob=await new Promise(r=>canvas.toBlob(r,'image/png'));const transfer=new DataTransfer();transfer.items.add(new File([blob],'fixture-plant.png',{type:'image/png'}));const input=document.querySelector('input[type=file]');input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));})()`,
+      `(async()=>{const image=document.querySelector('.fn-hero img');await image.decode();const canvas=document.createElement('canvas');canvas.width=360;canvas.height=270;canvas.getContext('2d').drawImage(image,0,0,360,270);const blob=await new Promise(r=>canvas.toBlob(r,'image/png'));const transfer=new DataTransfer();transfer.items.add(new File([blob],'fixture-plant.png',{type:'image/png'}));const input=document.querySelector('#fn-photo');input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));})()`,
     );
     await until(
-      "document.querySelector('.fn-file')?.textContent.includes('fixture-plant.png')",
+      "document.querySelector('.fn-photo-preview figcaption')?.textContent.includes('fixture-plant.png')",
     );
   }
   await sendNote(note);
