@@ -509,6 +509,10 @@
   #fn-update-composer {
     scroll-margin-top: 16px;
   }
+  #fn-update-composer:focus-visible {
+    outline: 2px solid #456952;
+    outline-offset: 2px;
+  }
   .fn-photo-actions .fn-camera-capture {
     display: inline-flex;
     padding-inline: 12px;

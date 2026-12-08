@@ -281,6 +281,7 @@ function AddUpdate({ id }: { id: number }) {
     <form
       className="fn-composer"
       id="fn-update-composer"
+      tabIndex={-1}
       aria-labelledby="fn-composer-heading"
       onSubmit={submit}
     >
@@ -577,8 +578,8 @@ function MobileGalleryNav({ gallery }: { gallery: boolean }) {
           aria-controls="fn-update-composer"
           onClick={() => {
             const composer = document.getElementById("fn-update-composer");
-            // Open the keyboard on the tap, keeping camera actions above the note in view.
-            document.getElementById("fn-note")?.focus({ preventScroll: true });
+            // Focus the region, not a text field: typing is a separate tap on phones.
+            composer?.focus({ preventScroll: true });
             composer?.scrollIntoView({ block: "start" });
           }}
         >

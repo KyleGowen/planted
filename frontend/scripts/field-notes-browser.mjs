@@ -268,7 +268,16 @@ async function test(mode, id, plant, width, height) {
       const [x, y] = await js(`(() => {const r=document.querySelector('.fn-mobile-update').getBoundingClientRect();return [Math.round(r.x+r.width/2),Math.round(r.y+r.height/2)];})()`);
       await c("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{x,y}] });
       await c("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-      await until("document.activeElement?.id==='fn-note' && document.querySelector('.fn-camera-capture').getBoundingClientRect().top >= 0 && document.querySelector('.fn-camera-capture').getBoundingClientRect().bottom < innerHeight && getComputedStyle(document.querySelector('.fn-mobile-dock')).visibility==='hidden'");
+      await until("document.activeElement?.id==='fn-update-composer' && document.querySelector('.fn-camera-capture').getBoundingClientRect().top >= 0 && document.querySelector('.fn-camera-capture').getBoundingClientRect().bottom < innerHeight && getComputedStyle(document.querySelector('.fn-mobile-dock')).visibility==='visible'");
+      assert.equal(await js("document.querySelector('#fn-note').matches(':focus')"), false);
+      const [noteX, noteY] = await js(`(() => {
+        const r = document.querySelector("#fn-note").getBoundingClientRect();
+        return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)];
+      })()`);
+      await c("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{x:noteX,y:noteY}] });
+      await c("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await until("document.activeElement?.id==='fn-note' && getComputedStyle(document.querySelector('.fn-mobile-dock')).visibility==='hidden'");
+      console.log(`${width}×${height}: composer opens without editable focus; note receives focus only after tap PASS`);
       await js("document.activeElement.blur()");
       await until("getComputedStyle(document.querySelector('.fn-mobile-dock')).visibility==='visible'");
       assert.equal(await js(`(() => {
@@ -360,7 +369,7 @@ async function test(mode, id, plant, width, height) {
   await shot("journal");
   if (mode === "phone") {
     await js("document.querySelector('.fn-mobile-update').click()");
-    await until("document.activeElement?.id==='fn-note'");
+    await until("document.activeElement?.id==='fn-update-composer'");
   }
   assert.equal(
     await js("document.documentElement.scrollWidth <= innerWidth+1"),
