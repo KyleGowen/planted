@@ -230,10 +230,79 @@ async function run(mobile, pairing = false) {
   handlers.delete(sessionId);
 }
 
+async function runIntakeTile() {
+  const { targetId } = await command("Target.createTarget", { url: "about:blank" });
+  const { sessionId } = await command("Target.attachToTarget", { targetId, flatten: true });
+  const send = (method, params) => command(method, params, sessionId);
+  await send("Page.enable");
+  await send("Runtime.enable");
+  await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: `
+    window.intakeIdentifyCount = 0;
+    const nativeFetch = window.fetch.bind(window);
+    window.fetch = (path, init) => {
+      if (String(path).endsWith("/identify")) {
+        window.intakeIdentifyCount++;
+        return Promise.resolve(new Response(JSON.stringify({species:"Fixture species",tentative:true})));
+      }
+      return nativeFetch(path, init);
+    };
+  ` });
+  async function js(expression) {
+    const result = await send("Runtime.evaluate", { expression, returnByValue: true });
+    if (result.exceptionDetails) throw Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
+    return result.result.value;
+  }
+  async function until(expression) {
+    for (let i = 0; i < 100; i++) {
+      if (await js(`Boolean(${expression})`)) return;
+      await new Promise(resolve => setTimeout(resolve,100));
+    }
+    throw Error("Timed out: " + expression);
+  }
+  const button = "document.querySelector('.fn-intake-preview')";
+  const dialog = "document.querySelector('.fn-intake-chooser:modal')";
+  const camera = `${dialog}.querySelector('input[capture="environment"]')`;
+  const files = `${dialog}.querySelector('input[type="file"]:not([capture])')`;
+  const draft = `${button}.querySelector('img')`;
+  const choose = input => js(`(() => {
+    const el=${input};
+    const bytes=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j4ZkAAAAASUVORK5CYII='),c=>c.charCodeAt(0));
+    const selection = new DataTransfer();
+    selection.items.add(new File([bytes], "fixture.png", {type:"image/png"}));
+    el.files = selection.files;
+    el.dispatchEvent(new Event("change",{bubbles:true}));
+  })()`);
+  await send("Page.navigate", {url: route + "/add"});
+  await until(`${button}?.textContent.includes("One plant, good light")`);
+  // The intake tile renders on the server before its onClick handler hydrates.
+  await until(`${dialog} || (${button}.click(), ${dialog})`);
+  assert.ok(await js(`${camera}.accept === ${files}.accept && !${files}.hasAttribute("capture")`));
+  await choose(camera);
+  await until(`!${dialog} && ${draft}?.naturalWidth === 1`);
+  assert.equal(await js("window.intakeIdentifyCount"), 0);
+  const source = await js(`${draft}.src`);
+  await js(`${button}.click()`);
+  await until(dialog);
+  await js(`${dialog}.querySelector("button").click()`);
+  await until(`!${dialog}`);
+  assert.equal(await js(`${draft}.src`), source);
+  await js(`${button}.click()`);
+  await until(dialog);
+  await js(`${dialog}.querySelector('input[type="checkbox"]').click()`);
+  await choose(files);
+  await until(`!${dialog} && ${draft}?.src !== ${JSON.stringify(source)} && document.querySelector('#intake-species').value === "Fixture species"`);
+  assert.equal(await js("window.intakeIdentifyCount"), 1);
+  console.log("Mobile Add Plant tile: camera input, file input, cancel, draft preview, and optional identification PASS");
+  await command("Target.closeTarget", { targetId });
+}
+
 try {
   await run(false);
   await run(true);
   await run(false, true);
+  await runIntakeTile();
 } finally {
   clearTimeout(safetyTimer);
   chrome.kill("SIGTERM");

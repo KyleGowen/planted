@@ -52,8 +52,16 @@
   color: var(--muted);
   border-radius: 8px;
   overflow: hidden;
+  inline-size: 100%;
+  padding: 0;
+  border: 1px solid transparent;
+  font: inherit;
+  cursor: pointer;
 }
-.fn-intake-preview div {
+.fn-intake-preview:is(:hover, :focus-visible) { border-color: var(--deep); }
+.fn-intake-preview:focus-visible { outline: 2px solid var(--deep); outline-offset: 3px; }
+.fn-intake-preview:disabled { cursor: not-allowed; }
+.fn-intake-preview-empty {
   display: grid;
   place-items: center;
   gap: .45rem;
@@ -168,5 +176,16 @@
   }
   .fn-intake-footer button {
     width: 100%;
+  }
+}
+
+
+.fn-intake-preview-empty strong { color: var(--deep); font-size: .875rem; }
+.fn-intake-chooser .fn-intake-photo-options { margin-block-start: 1rem; }
+.fn-intake-cancel { justify-content: center; }
+@media (max-width: 840px) {
+  .fn-intake-chooser {
+    inset-block-start: auto;
+    margin-block-end: max(12px, env(safe-area-inset-bottom, 0px));
   }
 }

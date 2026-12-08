@@ -22,6 +22,8 @@ export function AddPlant() {
   const [saveError, setSaveError] = useState("");
   const [identifying, setIdentifying] = useState(false);
   const [saving, setSaving] = useState(false);
+  const photoChooser = useRef<HTMLDialogElement>(null);
+  const [suggestFromTile, setSuggestFromTile] = useState(false);
   const speciesEdited = useRef(false);
   const identification = useRef<AbortController | null>(null);
   const receipt = useRef<string | null>(null);
@@ -43,6 +45,7 @@ export function AddPlant() {
     const next = event.target.files?.[0];
     event.target.value = "";
     if (!next) return;
+    if (photoChooser.current?.open) photoChooser.current.close();
     const issue = fileIssue(next);
     setPhotoError(issue ?? "");
     if (issue) return;
@@ -136,17 +139,44 @@ export function AddPlant() {
           <legend className="sr-only">New plant details</legend>
           <section className="fn-intake-photo" aria-labelledby="intake-photo-heading">
             <h2 id="intake-photo-heading">1. Add a photo</h2>
-            <div className="fn-intake-preview">
+            <button type="button" className="fn-intake-preview"
+              aria-label={photo ? "Change plant photo" : "Add plant photo"} aria-haspopup="dialog"
+              onClick={() => { setSuggestFromTile(false); photoChooser.current?.showModal(); }}>
               {photo && preview ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={preview} alt="Selected photo of your plant" />
               ) : (
-                <div>
+                <span className="fn-intake-preview-empty">
                   <Sprout size={36} strokeWidth={1} aria-hidden="true" />
                   <span>One plant, good light</span>
-                </div>
+                  <strong>Add photo</strong>
+                </span>
               )}
-            </div>
+            </button>
+            <dialog ref={photoChooser} className="fn-archive-dialog fn-intake-chooser"
+              aria-labelledby="intake-chooser-title">
+              <h2 id="intake-chooser-title">{photo ? "Change photo" : "Add a photo"}</h2>
+              <label className="fn-intake-check">
+                <input type="checkbox" checked={suggestFromTile}
+                  aria-describedby="intake-chooser-ai"
+                  onChange={(e) => setSuggestFromTile(e.target.checked)} />
+                Suggest species with AI
+              </label>
+              <p id="intake-chooser-ai" className="fn-intake-hint">If checked, this photo is sent to OpenAI to suggest a species.</p>
+              <div className="fn-intake-photo-options">
+                <label className="fn-intake-button">
+                  <input type="file" accept="image/jpeg,image/png" capture="environment"
+                    onChange={(e) => void selectPhoto(e, suggestFromTile)} />
+                  <Camera size={18} aria-hidden="true" /> Take photo
+                </label>
+                <label className="fn-intake-button fn-intake-secondary">
+                  <input type="file" accept="image/jpeg,image/png"
+                    onChange={(e) => void selectPhoto(e, suggestFromTile)} />
+                  <ImagePlus size={18} aria-hidden="true" /> Choose photo or file
+                </label>
+                <button type="button" className="fn-chip fn-intake-cancel" onClick={() => photoChooser.current?.close()}>Cancel</button>
+              </div>
+            </dialog>
             <p className="fn-intake-hint" id="intake-photo-help">
               JPEG or PNG, up to 8 MB. To suggest a species, Planted sends this photo to OpenAI.
               You can also add it without AI.
