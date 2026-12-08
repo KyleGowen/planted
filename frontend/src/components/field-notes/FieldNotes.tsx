@@ -11,7 +11,6 @@ import {
   Droplet,
   ImageIcon,
   Leaf,
-  Plus,
   Search,
   Sprout,
 } from "lucide-react";
@@ -517,7 +516,7 @@ function MobileGalleryNav({ gallery }: { gallery: boolean }) {
       ) : (
         <button
           type="button"
-          className="fn-primary fn-mobile-update"
+          className="fn-mobile-update"
           aria-controls="fn-note"
           onClick={() => {
             const note = document.getElementById("fn-note");
@@ -526,8 +525,7 @@ function MobileGalleryNav({ gallery }: { gallery: boolean }) {
             note?.scrollIntoView({ block: "start" });
           }}
         >
-          <Plus aria-hidden="true" size={18} />
-          Add update
+          <span>Add update</span>
         </button>
       )}
     </nav>

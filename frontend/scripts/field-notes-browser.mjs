@@ -179,6 +179,12 @@ async function test(mode, id, plant, width, height) {
   await shot("gallery");
   const tabSlots = () => js(`Array.from(document.querySelector('.fn-gallery-mobile').children).map((e) => {const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height];})`);
   const gallerySlots = mode === "phone" ? await tabSlots() : null;
+  const tabColors = (selector) => js(`(() => {
+    const tab = document.querySelector(${JSON.stringify(selector)});
+    const style = getComputedStyle(tab);
+    return [style.backgroundColor, style.color, getComputedStyle(tab.querySelector('svg') ?? tab).color];
+  })()`);
+  const selectedPalette = mode === "phone" ? await tabColors(".fn-gallery-mobile a") : null;
   if (process.env.FIELD_NOTES_FOCUS_ONLY === "yes") {
     const key = async (key, code) => {
       for (const type of ["rawKeyDown", "keyUp"])
@@ -234,6 +240,22 @@ async function test(mode, id, plant, width, height) {
           document.querySelector('.fn-detail-nav').getClientRects().length === 0;
       })()`);
       assert.deepEqual(await tabSlots(), gallerySlots);
+      assert.deepEqual(await tabColors(".fn-mobile-update"), await tabColors(".fn-gallery-mobile a"));
+      assert.notDeepEqual(await tabColors(".fn-mobile-update"), selectedPalette);
+      assert.equal(await js("document.querySelector('.fn-mobile-update').innerHTML"), "<span>Add update</span>");
+      await c("DOM.enable");
+      await c("CSS.enable");
+      const document = await c("DOM.getDocument");
+      const { nodeId } = await c("DOM.querySelector", { nodeId: document.root.nodeId, selector: ".fn-mobile-update" });
+      await c("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: ["active"] });
+      assert.deepEqual(await tabColors(".fn-mobile-update"), selectedPalette);
+      await c("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: [] });
+      await js("document.querySelector('.fn-gallery-mobile a').focus()");
+      await key("Tab", 9);
+      assert.equal(await js("document.activeElement.className"), "fn-mobile-update");
+      assert.deepEqual(await tabColors(".fn-mobile-update"), selectedPalette);
+      assert.deepEqual(await js("(() => { const s=getComputedStyle(document.activeElement); return [s.outlineStyle,s.outlineWidth,s.outlineColor]; })()"), ["solid","2px","rgb(69, 105, 82)"]);
+      await js("document.activeElement.blur()");
       await js("window.scrollTo(0, document.body.scrollHeight)");
       await until("document.querySelector('.fn-journal').getBoundingClientRect().bottom < document.querySelector('.fn-mobile-dock').getBoundingClientRect().top");
       const [x, y] = await js(`(() => {const r=document.querySelector('.fn-mobile-update').getBoundingClientRect();return [Math.round(r.x+r.width/2),Math.round(r.y+r.height/2)];})()`);
@@ -245,7 +267,7 @@ async function test(mode, id, plant, width, height) {
       await js("document.querySelector('.fn-gallery-mobile a').click()");
       await until("document.querySelector('.fn-gallery-mobile a')?.getAttribute('aria-current') === 'page' && document.querySelector('h1')?.textContent === 'Plant gallery' && !document.querySelector('.fn-mobile-update') && !!document.querySelector('.fn-gallery-mobile [aria-label=\"Frame mode\"]')");
       assert.deepEqual(await tabSlots(), gallerySlots);
-      console.log(`${width}×${height}: one row, unchanged tab positions, contextual third slot, tap focus and no overlap PASS`);
+      console.log(`${width}×${height}: one row, unchanged tab positions, neutral/pressed/keyboard tab styles, tap focus and no overlap PASS`);
     } else {
       assert.equal(await js("document.querySelector('.fn-mobile-dock').getClientRects().length"), 0);
       assert.equal(await js("document.querySelector('.fn-detail-nav > .fn-back').getClientRects().length"), 1);

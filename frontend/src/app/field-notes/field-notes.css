@@ -5,6 +5,8 @@
   --paper: #f8f7ee;
   --wash: #eeefe2;
   --deep: #2f4c3d;
+  --tab-selected-bg: #dfe6d6;
+  --tab-selected-ink: #294332;
   min-height: 100dvh;
   background: var(--paper);
   color: var(--ink);
@@ -89,8 +91,8 @@
   color: var(--muted);
 }
 .fn .active {
-  background: #dfe6d6;
-  color: #294332;
+  background: var(--tab-selected-bg);
+  color: var(--tab-selected-ink);
 }
 .fn nav a:hover {
   background: #e4e9db;
@@ -526,8 +528,14 @@
     color: var(--ink);
     border-radius: 8px;
   }
-  .fn-gallery-mobile > .fn-mobile-update {
-    color: #fffef9;
+  .fn-gallery-mobile > .fn-mobile-update:is(:active, :focus-visible) {
+    background: var(--tab-selected-bg);
+    color: var(--tab-selected-ink);
+    transition-duration: 0s;
+  }
+  .fn-gallery-mobile > .fn-mobile-update:focus-visible {
+    outline: 2px solid #456952;
+    outline-offset: -2px;
   }
   /* Keep the slot reserved while a plant loads, but don't offer a click until it can focus the note. */
   .fn-shell:not(:has(#fn-note:not(:disabled))) .fn-mobile-update {
