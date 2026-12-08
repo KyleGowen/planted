@@ -1,8 +1,10 @@
 "use client";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Archive,
   ArrowLeft,
   ArrowUpRight,
   BookOpen,
@@ -38,6 +40,7 @@ import { plantImageSrc } from "@/lib/plantMediaUrl";
 import { HistoricalPhotoViewer } from "./HistoricalPhotoViewer";
 
 const catalogKey = ["field-notes", "plants"];
+const archiveKey = ["field-notes", "archived-plants"];
 const detailKey = (id: number) => ["field-notes", "plant", id];
 const dateLabel = (value: string) =>
   new Intl.DateTimeFormat(undefined, {
@@ -158,6 +161,123 @@ function QuickCare({ plant, kind = "WATER" }: { plant: Specimen; kind?: "WATER" 
     </div>
   );
 }
+function ArchivedPlants() {
+  const [open, setOpen] = useState(false);
+  const [restoring, setRestoring] = useState<number | null>(null);
+  const [status, setStatus] = useState("");
+  const [error, setError] = useState("");
+  const lock = useRef(false);
+  const toggle = useRef<HTMLElement>(null);
+  const qc = useQueryClient();
+  const archive = useQuery({
+    queryKey: archiveKey,
+    queryFn: () => call<Specimen[]>("/api/field-notes/archived-plants"),
+    enabled: open,
+    refetchOnWindowFocus: true,
+  });
+
+  async function restore(plant: Specimen) {
+    if (lock.current) return;
+    lock.current = true;
+    setRestoring(plant.id);
+    setError("");
+    setStatus("");
+    try {
+      await call(`/api/plants/${plant.id}/restore`, { method: "POST" });
+      await qc.cancelQueries({ queryKey: archiveKey });
+      qc.setQueryData<Specimen[]>(archiveKey, old => old?.filter(item => item.id !== plant.id));
+      setStatus(`${plantLabel(plant)} restored to your gallery.`);
+      toggle.current?.focus();
+      void qc.invalidateQueries({ queryKey: ["field-notes"] });
+    } catch {
+      setError("Could not restore this plant. Try again.");
+    } finally {
+      lock.current = false;
+      setRestoring(null);
+    }
+  }
+
+  return (
+    <details className="fn-archive" onToggle={event => setOpen(event.currentTarget.open)}>
+      <summary ref={toggle}>Archived plants</summary>
+      <p className="fn-hint">Removed plants are kept here with their photos and care history.</p>
+      {archive.isError ? (
+        <p role="alert">Could not load archived plants. <button type="button" className="fn-chip" onClick={() => void archive.refetch()}>Try again</button></p>
+      ) : !archive.data ? (
+        open && <p role="status">Opening archive…</p>
+      ) : archive.data.length ? (
+        <ul>
+          {archive.data.map(plant => (
+            <li key={plant.id}>
+              <div><strong>{plantLabel(plant)}</strong>{plant.location && <small>{plant.location}</small>}</div>
+              <button className="fn-chip" type="button" disabled={restoring !== null}
+                aria-label={`Restore ${plantLabel(plant)}`} onClick={() => void restore(plant)}>
+                {restoring === plant.id ? "Restoring…" : "Restore"}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : <p>No archived plants.</p>}
+      {error && <p role="alert" className="fn-error">{error}</p>}
+      {status && <p role="status" className="fn-status">{status}</p>}
+    </details>
+  );
+}
+
+function RemovePlant({ plant }: { plant: PlantJournal }) {
+  const qc = useQueryClient();
+  const router = useRouter();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const lock = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function remove() {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      await call(`/api/plants/${plant.id}`, { method: "DELETE" });
+      await qc.cancelQueries({ queryKey: catalogKey });
+      qc.setQueryData<Specimen[]>(catalogKey, old => old?.filter(item => item.id !== plant.id));
+      void qc.invalidateQueries({ queryKey: ["field-notes"], refetchType: "none" });
+      void qc.invalidateQueries({ queryKey: catalogKey });
+      dialog.current?.close();
+      router.replace("/field-notes");
+    } catch {
+      setError("Could not remove this plant. Try again.");
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <button className="fn-chip fn-remove-plant" type="button" aria-haspopup="dialog"
+        onClick={() => { setError(""); dialog.current?.showModal(); }}>
+        <Archive size={15} aria-hidden="true" /> Remove plant
+      </button>
+      <dialog ref={dialog} className="fn-archive-dialog" aria-labelledby="fn-remove-title"
+        aria-describedby="fn-remove-description" onCancel={event => { if (lock.current) event.preventDefault(); }}>
+        <h2 id="fn-remove-title">Remove {plantLabel(plant)}?</h2>
+        <p id="fn-remove-description">
+          It will no longer appear in the gallery, reminders, or Frame Mode.
+          Its photos and care history stay in Archived plants, where you can restore it.
+        </p>
+        {error && <p role="alert" className="fn-error">{error}</p>}
+        <div className="fn-actions">
+          <button type="button" className="fn-chip" disabled={busy} onClick={() => dialog.current?.close()}>Cancel</button>
+          <button type="button" className="fn-primary fn-remove-confirm" disabled={busy} onClick={() => void remove()}>
+            {busy ? "Removing…" : "Remove plant"}
+          </button>
+        </div>
+      </dialog>
+    </>
+  );
+}
+
 function Gallery({ plants }: { plants: Specimen[] }) {
   const [query, setQuery] = useState("");
   const [room, setRoom] = useState("");
@@ -248,6 +368,7 @@ function Gallery({ plants }: { plants: Specimen[] }) {
             : "No plants in this collection yet."}
         </p>
       )}
+      <ArchivedPlants />
     </>
   );
 }
@@ -560,10 +681,13 @@ function PlantDetailsEditor({ plant }: { plant: PlantJournal }) {
   return (
     <div className="fn-plant-details">
       {plant.description && !open && <p className="fn-plant-description">{plant.description}</p>}
-      <button ref={trigger} className="fn-chip" type="button" aria-expanded={open}
-        aria-disabled={saving || undefined} onClick={() => { if (!lock.current) (open ? close : start)(); }}>
-        <Pencil size={15} aria-hidden="true" /> Edit details
-      </button>
+      <div className="fn-plant-detail-actions">
+        <button ref={trigger} className="fn-chip" type="button" aria-expanded={open}
+          aria-disabled={saving || undefined} onClick={() => { if (!lock.current) (open ? close : start)(); }}>
+          <Pencil size={15} aria-hidden="true" /> Edit details
+        </button>
+        {!open && <RemovePlant plant={plant} />}
+      </div>
       <p className="fn-status" role="status">{notice}</p>
       {open && (
         <form className="fn-composer fn-details-form" aria-label="Edit plant details" onSubmit={save}>

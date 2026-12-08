@@ -12,6 +12,7 @@ public class FieldNotesController {
     private final FieldCareReminders careReminders;
     FieldNotesController(FieldNotes notes,FieldCareReminders careReminders){this.notes=notes;this.careReminders=careReminders;}
     @GetMapping("/plants") public List<Map<String,Object>> plants(){return notes.plants();}
+    @GetMapping("/archived-plants") public List<Map<String,Object>> archivedPlants(){return notes.archivedPlants();}
     @GetMapping("/plants/{plant}") public Map<String,Object> plant(@PathVariable long plant){return notes.detail(plant);}
     public record PlantDetails(String name, String room, String description) {}
     @PutMapping("/plants/{plant}/details")

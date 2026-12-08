@@ -39,6 +39,13 @@ public class FieldNotes {
         where p.status='ACTIVE'
         """;
     List<Map<String,Object>> plants(){ return db.queryForList(CARD+" order by lower(p.name) nulls last,p.id"); }
+    List<Map<String,Object>> archivedPlants(){
+        return db.queryForList("""
+            select id,coalesce(nullif(name,''),species_label,'Unnamed plant') name,location
+            from plants where status='ARCHIVED'
+            order by archived_at desc nulls last,id desc
+            """);
+    }
     @Transactional(readOnly=true, isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public Map<String,Object> detail(long plant){
         var cards=db.queryForList(CARD+" and p.id=?",plant);

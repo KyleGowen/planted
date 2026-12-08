@@ -854,3 +854,32 @@
 }
 
 .fn-journal-quick-care { display: flex; flex-wrap: wrap; gap: 7px; }
+
+
+.fn-plant-detail-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.fn-remove-plant { color: #70453c; }
+.fn-archive-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  inline-size: min(420px, calc(100% - 32px));
+  max-block-size: calc(100% - 32px);
+  padding: 22px;
+  border: 1px solid #c3cabe;
+  border-radius: 14px;
+  background: #fffef9;
+  color: #283528;
+  box-shadow: 0 12px 40px #1520183d;
+  overflow-wrap: anywhere;
+}
+.fn-archive-dialog::backdrop { background: #16231870; }
+.fn-archive-dialog h2 { font: 400 26px/1.15 Georgia, serif; margin: 0 0 12px; }
+.fn-archive-dialog .fn-actions { justify-content: flex-end; margin-bottom: 0; }
+.fn-archive-dialog .fn-remove-confirm { background: #78493f; color: #fffef9; border-color: #78493f; }
+.fn-archive-dialog .fn-remove-confirm:is(:hover, :focus-visible) { background: #654037; }
+.fn-archive { margin-block-start: 36px; border-top: 1px solid #d6dccf; padding-block-start: 8px; }
+.fn-archive summary { min-block-size: 44px; padding: 10px 0; cursor: pointer; font-weight: 550; }
+.fn-archive ul { max-inline-size: 40rem; margin: 12px 0; padding: 0; list-style: none; }
+.fn-archive li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid #d6dccf; }
+.fn-archive li div { min-inline-size: 0; overflow-wrap: anywhere; }
+.fn-archive small { display: block; }
