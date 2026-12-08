@@ -145,6 +145,17 @@ async function test(mode, id, plant, width, height) {
     await js("document.documentElement.scrollWidth <= innerWidth+1"),
     true,
   );
+  assert.equal(
+    await js(`(() => {
+      const b = document.querySelector('.fn-gallery-heading .fn-frame-button');
+      const r = b?.getBoundingClientRect();
+      return b?.disabled && b.textContent.trim() === "Frame mode" &&
+        document.getElementById(b.getAttribute("aria-describedby"))?.textContent.trim() === "Not in this preview" &&
+        r.width > 0 && r.height >= 44 && r.left >= 0 && r.right <= innerWidth;
+    })()`),
+    true,
+  );
+  console.log(`${mode} ${width}×${height}: visible, disabled Frame mode gallery entry PASS`);
   await shot("gallery");
   if (process.env.FIELD_NOTES_FOCUS_ONLY === "yes") {
     const key = async (key, code) => {

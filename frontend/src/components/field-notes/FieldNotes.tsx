@@ -8,6 +8,7 @@ import {
   BookOpen,
   Camera,
   Droplet,
+  ImageIcon,
   Leaf,
   Search,
   Sprout,
@@ -146,10 +147,26 @@ function Gallery({ plants }: { plants: Specimen[] }) {
   );
   return (
     <>
-      <header className="fn-heading">
-        <p className="fn-key">The home collection</p>
-        <h1>Plant gallery</h1>
-        <p>Photos and field notes from around the house.</p>
+      <header className="fn-heading fn-gallery-heading">
+        <div className="fn-gallery-copy">
+          <p className="fn-key">The home collection</p>
+          <h1>Plant gallery</h1>
+          <p>Photos and field notes from around the house.</p>
+        </div>
+        <div className="fn-gallery-actions">
+          <button
+            className="fn-frame-button"
+            type="button"
+            disabled
+            aria-describedby="fn-frame-hint"
+          >
+            <ImageIcon size={17} aria-hidden="true" />
+            Frame mode
+          </button>
+          <span className="fn-frame-hint" id="fn-frame-hint">
+            Not in this preview
+          </span>
+        </div>
       </header>
       <div className="fn-tools">
         <label className="fn-search">
