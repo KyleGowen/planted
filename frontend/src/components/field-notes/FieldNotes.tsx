@@ -200,7 +200,7 @@ function Gallery({ plants }: { plants: Specimen[] }) {
                   <p className="fn-key">{p.location || "At home"}</p>
                   <h2>{plantLabel(p)}</h2>
                 </div>
-                <ArrowUpRight size={19} />
+                <ArrowUpRight className="fn-journal-arrow" size={19} aria-hidden="true" />
               </div>
             </Link>
             <Watered plant={p} />

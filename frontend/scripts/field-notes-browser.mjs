@@ -176,6 +176,18 @@ async function test(mode, id, plant, width, height) {
     await js("window.scrollTo(0, 0)");
   }
   console.log(`${mode} ${width}×${height}: desktop left rail or phone bottom navigation placement, no duplicate PASS`);
+  assert.equal(await js(`(() => {
+    const arrow = document.querySelector(".fn-journal-arrow");
+    const selected = getComputedStyle(document.querySelector(".fn-sidebar .fn-all.active"));
+    const style = getComputedStyle(arrow);
+    const rect = arrow.getBoundingClientRect();
+    const link = arrow.closest("a");
+    return rect.width === 19 && rect.height === 19 &&
+      style.backgroundColor === selected.backgroundColor && style.color === selected.color &&
+      arrow.getAttribute("aria-hidden") === "true" && link.getAttribute("aria-label").startsWith("Open journal for ") &&
+      !link.contains(arrow.closest(".fn-card").querySelector(".fn-water button"));
+  })()`), true);
+  console.log(`${mode} ${width}×${height}: journal arrow matches rail tint and existing link PASS`);
   await shot("gallery");
   const tabSlots = () => js(`Array.from(document.querySelector('.fn-gallery-mobile').children).map((e) => {const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height];})`);
   const gallerySlots = mode === "phone" ? await tabSlots() : null;

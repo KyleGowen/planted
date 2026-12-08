@@ -240,6 +240,11 @@
   gap: 12px;
   margin: 15px 0;
 }
+.fn-journal-arrow {
+  background: var(--tab-selected-bg);
+  color: var(--tab-selected-ink);
+  border-radius: 5px;
+}
 .fn-chip,
 .fn-primary {
   font-weight: 550;
