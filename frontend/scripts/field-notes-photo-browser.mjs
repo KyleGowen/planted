@@ -63,7 +63,7 @@ async function run(mobile) {
     let body = path === base ? plants : path === base + "/1" ? { ...fern, photoUrl: fern.latestPhotoUrl, photos: history, history: [], updates: [], watering: {}, careReminderDue: false } : null;
     if (svg) {
       const leaves = portrait
-        ? '<ellipse cx="225" cy="135" rx="90" ry="66" fill="#32703d"/><ellipse cx="170" cy="205" rx="40" ry="24" fill="#508745"/><path d="M225 135v110" stroke="#315a32" stroke-width="10"/>'
+        ? '<ellipse cx="225" cy="135" rx="90" ry="66" fill="#32703d"/><ellipse cx="170" cy="205" rx="40" ry="24" fill="#508745"/><path d="M225 135v485" stroke="#5a452b" stroke-width="9"/><path d="M105 610h245l-24 135H130z" fill="#96331f"/><ellipse cx="227" cy="614" rx="123" ry="27" fill="#443022"/>'
         : '<ellipse cx="695" cy="220" rx="74" ry="80" fill="#32703d"/><ellipse cx="635" cy="153" rx="30" ry="23" fill="#508745"/><path d="M695 180v144" stroke="#315a32" stroke-width="10"/>';
       body = `<svg xmlns="http://www.w3.org/2000/svg" width="${portrait ? 450 : 820}" height="${portrait ? 800 : 460}"><rect width="100%" height="100%" fill="#e2d9cf"/>${leaves}</svg>`;
     }
@@ -106,7 +106,7 @@ async function run(mobile) {
   }
   const nav = `[...document.querySelectorAll('a[aria-label="Frame mode"]')].find(a => a.getClientRects().length)`;
   const frame = `document.querySelector('main[aria-label="Window Light frame mode"]')`;
-  const visibleSrc = `${frame}?.querySelector('figure img')`;
+  const visibleSrc = `${frame}?.querySelector('figure img[fetchpriority=high]')`;
   const select = (label) => `document.querySelector('[aria-label=${JSON.stringify(label)}]')`;
   await send("Page.navigate", { url: route });
   await until(`${nav} && ${select("Open journal for Fixture fern")}`);
@@ -114,30 +114,49 @@ async function run(mobile) {
   await until(`${visibleSrc}?.getAttribute('src') === '${fern.latestPhotoUrl}' && ${visibleSrc}?.naturalHeight === 800`);
   assert.equal(await js(`getComputedStyle(${visibleSrc}).objectFit`), "cover");
   assert.equal(await js(`${frame}.querySelector('figcaption time').dateTime`), fern.latestPhotoAt);
-  assert.equal(await js(`${frame}.querySelectorAll('img').length`), 1);
   assert.equal(await js(`getComputedStyle(${select("Next plant")}).backgroundColor`), "rgba(17, 24, 16, 0.42)");
-  const crop = (axis) => `parseFloat(getComputedStyle(${visibleSrc}).objectPosition.split(" ")[${axis}])`;
-  if (!mobile) await until(`${crop(1)} < 35`);
+  const aperture = (axis) => `${visibleSrc}.getBoundingClientRect().${axis}`;
+  const retained = (axis) => `(() => {
+    const image = ${visibleSrc};
+    const {width, height} = image.getBoundingClientRect();
+    return "${axis}" === "y"
+      ? (height / width) / (image.naturalHeight / image.naturalWidth)
+      : (width / height) / (image.naturalWidth / image.naturalHeight);
+  })()`;
+  const cropStart = (axis) => `((1 - Math.min(1, ${retained(axis)})) *
+    parseFloat(getComputedStyle(${visibleSrc}).objectPosition.split(" ")[${axis === "x" ? 0 : 1}]) / 100)`;
+  if (!mobile) {
+    await until(`${aperture("width")} < innerWidth * 0.9 && ${retained("y")} >= 0.69`);
+    assert.ok(await js(`${cropStart("y")} <= 69 / 800`), "portrait framing keeps the top of the foliage, not just the pot");
+    assert.equal(await js(`${frame}.querySelectorAll('img').length`), 2);
+  }
+  await until("window.__plantedFrameTimers.size === 1");
+  const previous = select("Previous photo");
+  assert.equal(await js(`${previous}.getBoundingClientRect().height >= 44`), true);
+  // Back wraps on the first slide, then Next takes us back, without exiting.
+  await js(`${previous}.click()`);
+  await until(`${visibleSrc}?.getAttribute('src') === '${cactus.latestPhotoUrl}' && ${visibleSrc}?.naturalWidth === 820`);
+  assert.equal(await js("location.pathname"), "/field-notes/frame");
+  if (mobile) {
+    await until(`${aperture("height")} < innerHeight * 0.9 && ${retained("x")} >= 0.69`);
+    assert.ok(await js(`${cropStart("x")} + ${retained("x")} >= 769 / 820`), "phone framing keeps the rightmost foliage");
+    await viewport(844, 390);
+    await until(`${aperture("height")} >= 300`);
+  }
+  await js(`${select("Next plant")}.click()`);
+  await until(`${visibleSrc}?.getAttribute('src') === '${fern.latestPhotoUrl}' && ${visibleSrc}?.naturalHeight === 800`);
   await until("window.__plantedFrameTimers.size === 1");
   await js("window.__plantedFrameTimers.values().next().value()");
-  await until(`${visibleSrc}?.getAttribute('src') === '${cactus.latestPhotoUrl}' && ${visibleSrc}?.naturalWidth === 820`);
-  assert.equal(await js(`getComputedStyle(${visibleSrc}).objectFit`), "cover");
-  if (mobile) {
-    await until(`${crop(0)} > 65`);
-    await viewport(844, 390);
-    await until(`${crop(0)} === 50`);
-  }
-  if (mobile) await js(`${select("Next plant")}.click()`);
-  else await js("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))");
-  await until(`${visibleSrc}?.getAttribute('src') === '${fern.latestPhotoUrl}' && ${visibleSrc}?.naturalHeight === 800`);
-  await until(`${crop(1)} < 35`);
+  await until(`${visibleSrc}?.getAttribute('src') === '${cactus.latestPhotoUrl}'`);
+  await js("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))");
+  await until(`${visibleSrc}?.getAttribute('src') === '${fern.latestPhotoUrl}'`);
   assert.equal(requests.some((path) => path.startsWith(base + "/") || path.startsWith("/api/plants")), false);
-  if (mobile) await viewport(390, 844);
-  const back = select("Back to gallery");
-  assert.equal(await js(`${back}.textContent.trim()`), "Back");
-  assert.equal(await js(`${back}.getBoundingClientRect().height >= 44`), true);
-  assert.equal(await js(`${back}.getBoundingClientRect().left < 50`), true);
-  await js(`${back}.click()`);
+  if (mobile) {
+    await viewport(390, 844);
+    await js(`${select("Exit Frame Mode")}.click()`);
+  } else {
+    await js("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+  }
   await until(`location.pathname === '/field-notes' && ${select("Open journal for Fixture fern")}`);
   if (mobile) await viewport(390, 844);
   await js(`${select("Open journal for Fixture fern")}.click()`);
@@ -164,18 +183,19 @@ async function run(mobile) {
   await until(`!document.querySelector('dialog[open]') && document.activeElement === ${hero}`);
   assert.equal(requests.filter((path) => path.startsWith(base + "/")).every((path) => path === base + "/1"), true);
   if (!mobile) {
-    // A browser denying pixel access should still show a centered full-bleed photo.
+    // A browser denying pixel access should show the full photo without cropping.
     await send("Page.addScriptToEvaluateOnNewDocument", { source: `
       CanvasRenderingContext2D.prototype.getImageData = () => {
         throw new DOMException("Pixel access denied", "SecurityError");
       };
     ` });
     await send("Page.navigate", { url: route + "/frame" });
-    await until(`${visibleSrc}?.naturalHeight === 800`);
+    await until(`${visibleSrc}?.naturalHeight === 800 && ${aperture("width")} < innerWidth * 0.6`);
+    assert.ok(Math.abs((await js(retained("y"))) - 1) < 0.01);
     assert.equal(await js(`getComputedStyle(${visibleSrc}).objectPosition`), "50% 50%");
     assert.equal(await js(`getComputedStyle(${visibleSrc}).objectFit`), "cover");
   }
-  console.log(`${mobile ? "Phone emulation with rotation/swipe" : "Desktop"}: gallery launch, subject-aware crops, ten-minute slide, next/wrap, Back to gallery, list-only data, dedicated album and focus restore PASS`);
+  console.log(`${mobile ? "Phone emulation with rotation/swipe" : "Desktop"}: gallery launch, subject-aware crops, ten-minute slide, next/previous, wrap, Escape and touch exit, list-only data, dedicated album and focus restore PASS`);
   await command("Target.closeTarget", { targetId });
   handlers.delete(sessionId);
 }

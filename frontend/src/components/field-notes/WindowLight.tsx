@@ -3,11 +3,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight } from "lucide-react";
+import { ArrowLeft, ArrowRight, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { call, endpoint, type Specimen } from "@/lib/fieldNotes";
 import { advanceFrame, frameSlides, FRAME_DURATION_MS, photoDate } from "./photoDecks";
-import { getFrameObjectPosition } from "./frameCrop";
+import { getFramePhotoLayout } from "./frameCrop";
 import styles from "./WindowLight.module.css";
 
 function useScreenWakeLock(active: boolean) {
@@ -45,30 +45,45 @@ function useScreenWakeLock(active: boolean) {
 
 function FramePhoto({ src, onError }: { src: string; onError: () => void }) {
   const photo = useRef<HTMLImageElement>(null);
-  const [position, setPosition] = useState("50% 50%");
+  const stage = useRef<HTMLDivElement>(null);
+  const [layout, setLayout] = useState<(ReturnType<typeof getFramePhotoLayout> & { inset: boolean })>();
   const recrop = useCallback(() => {
     const image = photo.current;
     if (!image || !image.naturalWidth || !image.naturalHeight) return;
-    const { width, height } = image.getBoundingClientRect();
-    if (width > 0 && height > 0) setPosition(getFrameObjectPosition(image, width, height));
+    const viewport = stage.current;
+    if (!viewport) return;
+    const { width, height } = viewport.getBoundingClientRect();
+    if (width > 0 && height > 0) {
+      const result = getFramePhotoLayout(image, width, height);
+      setLayout({ ...result, inset: result.width + 1 < width || result.height + 1 < height });
+    }
   }, []);
   useEffect(() => {
-    const image = photo.current;
-    if (!image) return;
+    const viewport = stage.current;
+    if (!viewport) return;
     recrop();
     if (typeof ResizeObserver === "undefined") {
       window.addEventListener("resize", recrop);
       return () => window.removeEventListener("resize", recrop);
     }
     const observer = new ResizeObserver(recrop);
-    observer.observe(image);
+    observer.observe(viewport);
     return () => observer.disconnect();
   }, [recrop]);
+
   return (
-    // Only the viewport crop changes. The existing photo source stays untouched.
-    // eslint-disable-next-line @next/next/no-img-element
-    <img ref={photo} className={styles.image} style={{ objectPosition: position }}
-      src={src} alt="" fetchPriority="high" onLoad={recrop} onError={onError} />
+    <div ref={stage} className={styles.photoStage}>
+      {layout?.inset && (
+        // Decorative only, reuses the same already-loaded URL.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img className={styles.ambient} src={src} alt="" aria-hidden="true" />
+      )}
+      {/* The journal and original photo are not changed. */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img ref={photo} className={styles.image}
+        style={layout ? { width: layout.width, height: layout.height, objectPosition: layout.objectPosition, objectFit: "cover" } : undefined}
+        src={src} alt="" fetchPriority="high" onLoad={recrop} onError={onError} />
+    </div>
   );
 }
 
@@ -90,6 +105,9 @@ export function WindowLight() {
   const next = useCallback(() => {
     if (count > 1) setIndex((before) => advanceFrame(before, count));
   }, [count]);
+  const previous = useCallback(() => {
+    if (count > 1) setIndex((before) => (before + count - 1) % count);
+  }, [count]);
   useScreenWakeLock(Boolean(current));
 
   useEffect(() => {
@@ -104,13 +122,16 @@ export function WindowLight() {
       if (event.key === "ArrowRight" && count > 1) {
         event.preventDefault();
         next();
+      } else if (event.key === "ArrowLeft" && count > 1) {
+        event.preventDefault();
+        previous();
       } else if (event.key === "Escape") {
         router.replace("/field-notes");
       }
     }
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [count, next, router]);
+  }, [count, next, previous, router]);
 
   const message = catalog.isPending
     ? "Opening frame mode…"
@@ -146,14 +167,19 @@ export function WindowLight() {
           )}
         </div>
       )}
-      <Link href="/field-notes" replace className={`${styles.control} ${styles.exit}`} aria-label="Back to gallery">
-        <ArrowLeft size={19} strokeWidth={1.7} aria-hidden="true" />
-        <span>Back</span>
+      <Link href="/field-notes" replace className={`${styles.control} ${styles.exit}`}
+        aria-label="Exit Frame Mode" title="Exit Frame Mode (Esc)">
+        <X size={19} strokeWidth={1.7} aria-hidden="true" />
       </Link>
       {count > 1 && (
-        <button className={`${styles.control} ${styles.next}`} type="button" aria-label="Next plant" title="Next plant" onClick={next}>
-          <ArrowRight size={24} strokeWidth={1.7} aria-hidden="true" />
-        </button>
+        <>
+          <button className={`${styles.control} ${styles.previous}`} type="button" aria-label="Previous photo" title="Previous photo" onClick={previous}>
+            <ArrowLeft size={24} strokeWidth={1.7} aria-hidden="true" />
+          </button>
+          <button className={`${styles.control} ${styles.next}`} type="button" aria-label="Next plant" title="Next plant" onClick={next}>
+            <ArrowRight size={24} strokeWidth={1.7} aria-hidden="true" />
+          </button>
+        </>
       )}
     </main>
   );

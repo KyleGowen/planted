@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { analyzeFrameThumbnail, frameCropPosition, getFrameObjectPosition } from "./frameCrop";
+import {
+  analyzeFrameThumbnail, calculateFramePhotoLayout, frameCropPosition,
+  getFrameObjectPosition, getFramePhotoLayout, type FramePhotoLayout,
+} from "./frameCrop";
 
 function thumbnail(width: number, height: number, colorAt: (x: number, y: number) => number[]) {
   const data = new Uint8ClampedArray(width * height * 4);
@@ -77,5 +80,92 @@ describe("subject-aware frame crop", () => {
     Object.defineProperty(image, "currentSrc", { value: "/images/different.jpeg" });
     expect(getFrameObjectPosition(image, 400, 850)).toBe("50% 50%");
     expect(drawImage).toHaveBeenCalledTimes(2);
+  });
+});
+
+function visibleSpan(layout: FramePhotoLayout, sourceWidth: number, sourceHeight: number, axis: "x" | "y") {
+  const scaled = Math.max(layout.width / sourceWidth, layout.height / sourceHeight);
+  const source = axis === "x" ? sourceWidth : sourceHeight;
+  const aperture = axis === "x" ? layout.width : layout.height;
+  const fraction = aperture / scaled / source;
+  const position = parseFloat(layout.objectPosition.split(" ")[axis === "x" ? 0 : 1]) / 100;
+  const start = (1 - fraction) * position;
+  return [start, start + fraction];
+}
+
+describe("conservative foliage-first frame photography", () => {
+  it.each(["top", "bottom", "left", "right"] as const)("keeps the full %s foliage envelope while limiting zoom", (side) => {
+    const vertical = side === "top" || side === "bottom";
+    const sampleW = vertical ? 34 : 64, sampleH = vertical ? 64 : 34;
+    const sourceW = vertical ? 900 : 1600, sourceH = vertical ? 1600 : 900;
+    const viewW = vertical ? 1600 : 450, viewH = vertical ? 900 : 800;
+    const saliency = analyzeFrameThumbnail(thumbnail(sampleW, sampleH, (x, y) => plant(x, y, side)), sampleW, sampleH);
+    const aperture = calculateFramePhotoLayout(saliency, sourceW, sourceH, viewW, viewH);
+    const axis = vertical ? "y" : "x";
+    const canopy = saliency?.foliage?.[axis];
+    expect(canopy).toBeDefined();
+    const [start, end] = visibleSpan(aperture, sourceW, sourceH, axis);
+    expect(start).toBeLessThanOrEqual(canopy![0] + 0.001);
+    expect(end).toBeGreaterThanOrEqual(canopy![1] - 0.001);
+    expect(end - start).toBeGreaterThanOrEqual(0.859);
+    expect(end - start).toBeLessThan(0.96); // Still crops modestly when safe.
+    expect(aperture.width).toBeLessThanOrEqual(viewW);
+    expect(aperture.height).toBeLessThanOrEqual(viewH);
+  });
+
+  it("prioritizes foliage above a large high-contrast pot", () => {
+    const portrait = thumbnail(36, 64, (x, y) => {
+      if ((x - 0.5) ** 2 / 0.24 ** 2 + (y - 0.12) ** 2 / 0.076 ** 2 < 1) return [118, 136, 112, 255];
+      if (y > 0.56 && x > 0.12 && x < 0.88) return [25, 17, 14, 255];
+      if (y < 0.65 && Math.abs(x - 0.5) < 0.04) return [147, 104, 58, 255];
+      return [210, 200, 183, 255];
+    });
+    const saliency = analyzeFrameThumbnail(portrait, 36, 64);
+    expect(saliency?.foliage?.y[0]).toBe(0);
+    const old = frameCropPosition(saliency, 900, 1600, 1600, 900);
+    expect(old.y).toBeGreaterThan(0.5); // The old close crop follows the pot.
+    const aperture = calculateFramePhotoLayout(saliency, 900, 1600, 1600, 900);
+    const [top, bottom] = visibleSpan(aperture, 900, 1600, "y");
+    expect(top).toBe(0);
+    expect(bottom).toBeGreaterThanOrEqual(0.859);
+  });
+
+  it("keeps the whole original when leaves extend to both edges", () => {
+    const bothEdges = thumbnail(64, 36, (x, y) => y > 0.29 && y < 0.63 && (x < 0.15 || x > 0.85)
+      ? [51, 128, 54, 255] : [205, 197, 185, 255]);
+    const saliency = analyzeFrameThumbnail(bothEdges, 64, 36);
+    expect(saliency?.foliage?.x).toEqual([0, 1]);
+    expect(calculateFramePhotoLayout(saliency, 1600, 900, 450, 800)).toEqual({
+      width: 450, height: 253.125, objectPosition: "50% 50%",
+    });
+  });
+
+  it("does not zoom into a stick and pot, an indistinct subject, or a blank original", () => {
+    const stick = thumbnail(36, 64, (x, y) => {
+      if (y > 0.60 && x > 0.1 && x < 0.9) return [86, 47, 34, 255];
+      if (x > 0.48 && x < 0.5 && y > 0.32 && y < 0.66) return [67, 114, 46, 255];
+      return [187, 178, 170, 255];
+    });
+    const saliency = analyzeFrameThumbnail(stick, 36, 64);
+    expect(saliency?.foliage).toBeUndefined();
+    for (const weak of [saliency, null]) {
+      expect(calculateFramePhotoLayout(weak, 900, 1600, 1600, 900)).toEqual({
+        width: 506.25, height: 900, objectPosition: "50% 50%",
+      });
+    }
+  });
+
+  it("does not enlarge a matching aspect ratio and computes both layouts from a single thumbnail", () => {
+    const getImageData = vi.fn(() => ({ data: thumbnail(64, 36, (x, y) => plant(x, y, "right")) }));
+    const canvas = { width: 0, height: 0, getContext: () => ({ drawImage: vi.fn(), getImageData }) };
+    const image = {
+      naturalWidth: 1600, naturalHeight: 900, currentSrc: "/images/same.jpeg",
+      ownerDocument: { createElement: () => canvas },
+    } as unknown as HTMLImageElement;
+    expect(getFramePhotoLayout(image, 1600, 900)).toEqual({ width: 1600, height: 900, objectPosition: "50% 50%" });
+    const rotate = getFramePhotoLayout(image, 450, 800);
+    expect(rotate).toMatchObject({ width: 450 });
+    expect(rotate.height).toBeGreaterThan(253);
+    expect(getImageData).toHaveBeenCalledTimes(1);
   });
 });

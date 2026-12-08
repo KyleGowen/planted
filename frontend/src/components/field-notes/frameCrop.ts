@@ -1,9 +1,14 @@
 /** Analyze one small, local thumbnail; the original photo and all storage stay untouched. */
 const MAX_EDGE = 64;
 const CENTER = "50% 50%";
+const MIN_VISIBLE_FRACTION = 0.86;
+const FOLIAGE_MARGIN = 0.07;
 const clamp = (value: number) => Math.max(0, Math.min(1, value));
 
-export type FrameSaliency = Readonly<{ columns: Float64Array; rows: Float64Array }>;
+type Span = readonly [start: number, end: number];
+type FoliageEnvelope = Readonly<{ x: Span; y: Span }>;
+export type FrameSaliency = Readonly<{ columns: Float64Array; rows: Float64Array; foliage?: FoliageEnvelope }>;
+export type FramePhotoLayout = Readonly<{ width: number; height: number; objectPosition: string }>;
 
 const sortedMedian = (values: number[]) => {
   values.sort((a, b) => a - b);
@@ -50,6 +55,7 @@ export function analyzeFrameThumbnail(
   const [backR, backG, backB] = border.map(sortedMedian);
   const useAlpha = opacityMax - opacityMin >= 100;
   const weights = new Float32Array(size);
+  const leaves = new Uint8Array(size);
   let colorSignal = 0;
   const distance = (x: number, y: number, z: number) =>
     (Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) + (Math.abs(x) + Math.abs(y) + Math.abs(z)) / 3) / 2;
@@ -72,6 +78,9 @@ export function analyzeFrameThumbnail(
     const rarity = 1 - Math.sqrt(histogram[bins[i]] / modeCount);
     const foliage = clamp((g - r - 0.014) / 0.17) * clamp((g - b + 0.035) / 0.14);
     const generic = color * (0.24 + 0.30 * rarity) + 0.30 * texture;
+    // Include shaded and yellow-green leaf tips, provided coherent neighbors
+    // support them later. Brown pots and soil do not set the foliage bounds.
+    if (alpha >= 0.45 && g - r >= 0.020 && g - b >= 0.011 && (bgDistance >= 0.06 || useAlpha)) leaves[i] = 1;
     weights[i] = alpha * (generic + 1.45 * foliage * Math.max(color, texture * 0.62) + (useAlpha ? 0.36 : 0));
   }
   if (!useAlpha && colorSignal < 0.045) return null;
@@ -94,7 +103,35 @@ export function analyzeFrameThumbnail(
     rows[y] += weight;
     total += weight;
   }
-  return total > size * 0.012 ? { columns, rows } : null;
+  if (total <= size * 0.012) return null;
+  const foliage = foliageEnvelope(leaves, width, height);
+  return foliage ? { columns, rows, foliage } : { columns, rows };
+}
+
+function foliageEnvelope(mask: Uint8Array, width: number, height: number): FoliageEnvelope | undefined {
+  let minX = width, minY = height, maxX = -1, maxY = -1, coherent = 0;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const n = y * width + x;
+    if (!mask[n]) continue;
+    // A stem or stray pixel is not enough to trust a crop. Include faint
+    // tips near other leaf pixels in the estimate, not just dense centers.
+    let neighbors = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if ((!dx && !dy) || x + dx < 0 || x + dx >= width || y + dy < 0 || y + dy >= height) continue;
+      neighbors += mask[(y + dy) * width + x + dx];
+    }
+    if (neighbors < 1) continue;
+    if (neighbors >= 3) coherent++;
+    minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+    minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+  }
+  if (coherent < Math.max(8, width * height * 0.012) ||
+      coherent > width * height * 0.68 ||
+      maxX - minX + 1 < width * 0.085 || maxY - minY + 1 < height * 0.085) return undefined;
+  return {
+    x: [clamp(minX / width - FOLIAGE_MARGIN), clamp((maxX + 1) / width + FOLIAGE_MARGIN)],
+    y: [clamp(minY / height - FOLIAGE_MARGIN), clamp((maxY + 1) / height + FOLIAGE_MARGIN)],
+  };
 }
 
 /** Find a contiguous window that keeps the most salience, with breathing room at its edges. */
@@ -147,33 +184,80 @@ export function frameCropPosition(
   };
 }
 
+const cssPosition = ({ x, y }: { x: number; y: number }) =>
+  `${Math.round(x * 1000) / 10}% ${Math.round(y * 1000) / 10}%`;
+
+/** Choose a foreground aperture. Unlike full bleed, this can keep the entire photo in view. */
+export function calculateFramePhotoLayout(
+  saliency: FrameSaliency | null, sourceWidth: number, sourceHeight: number,
+  viewportWidth: number, viewportHeight: number,
+): FramePhotoLayout {
+  if (![sourceWidth, sourceHeight, viewportWidth, viewportHeight].every((n) => n > 0 && Number.isFinite(n))) {
+    return { width: 0, height: 0, objectPosition: CENTER };
+  }
+  const containScale = Math.min(viewportWidth / sourceWidth, viewportHeight / sourceHeight);
+  const width = Math.min(viewportWidth, sourceWidth * containScale);
+  const height = Math.min(viewportHeight, sourceHeight * containScale);
+  const contained = { width, height, objectPosition: CENTER };
+  // When color/shape evidence is inconclusive (e.g. red foliage, a bare stick,
+  // or an image the browser cannot read), keep the entire source photograph.
+  if (!saliency?.foliage) return contained;
+  const trimWidth = viewportWidth / viewportHeight < sourceWidth / sourceHeight;
+  const [first, last] = trimWidth ? saliency.foliage.x : saliency.foliage.y;
+  const availableFraction = trimWidth ? height / viewportHeight : width / viewportWidth;
+  const visible = Math.max(availableFraction, MIN_VISIBLE_FRACTION, last - first);
+  if (visible > 0.995) return contained;
+
+  const overflow = 1 - visible;
+  const preferred = cropAxis(trimWidth ? saliency.columns : saliency.rows, visible) * overflow;
+  // Do not let contrast from a pot, soil or room detail outweigh a crop that
+  // actually keeps both ends of the foliage envelope within the aperture.
+  const start = Math.min(Math.min(overflow, first), Math.max(Math.max(0, last - visible), preferred));
+  const position = start / overflow;
+  return trimWidth ? {
+    width,
+    height: Math.min(viewportHeight, height / visible),
+    objectPosition: cssPosition({ x: position, y: 0.5 }),
+  } : {
+    width: Math.min(viewportWidth, width / visible),
+    height,
+    objectPosition: cssPosition({ x: 0.5, y: position }),
+  };
+}
+
 const cache = new WeakMap<HTMLImageElement, { source: string; width: number; height: number; saliency: FrameSaliency | null }>();
 
-/** Call when the current image loads or the viewport resizes, with object-fit: cover. */
-export function getFrameObjectPosition(image: HTMLImageElement, viewportWidth: number, viewportHeight: number): string {
+function inspectPhoto(image: HTMLImageElement): FrameSaliency | null {
   const width = image.naturalWidth, height = image.naturalHeight;
-  if (!width || !height || !viewportWidth || !viewportHeight) return CENTER;
+  if (!width || !height) return null;
   const source = image.currentSrc || image.src;
-  let item = cache.get(image);
-  if (!item || item.source !== source || item.width !== width || item.height !== height) {
-    let saliency = null;
-    try {
-      const canvas = image.ownerDocument.createElement("canvas");
-      const scale = MAX_EDGE / Math.max(width, height);
-      canvas.width = Math.max(1, Math.round(width * scale));
-      canvas.height = Math.max(1, Math.round(height * scale));
-      const context = canvas.getContext("2d");
-      if (context) {
-        context.drawImage(image, 0, 0, canvas.width, canvas.height);
-        const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
-        saliency = analyzeFrameThumbnail(data, canvas.width, canvas.height);
-      }
-    } catch {
-      // Browser can display an image that it does not permit reading (e.g. cross-origin).
+  const known = cache.get(image);
+  if (known && known.source === source && known.width === width && known.height === height) return known.saliency;
+  let saliency = null;
+  try {
+    const canvas = image.ownerDocument.createElement("canvas");
+    const scale = Math.min(1, MAX_EDGE / Math.max(width, height));
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    const context = canvas.getContext("2d");
+    if (context) {
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+      saliency = analyzeFrameThumbnail(data, canvas.width, canvas.height);
     }
-    item = { source, width, height, saliency };
-    cache.set(image, item);
+  } catch {
+    // Browser can display an image that it does not permit reading (e.g. cross-origin).
   }
-  const { x, y } = frameCropPosition(item.saliency, width, height, viewportWidth, viewportHeight);
-  return `${Math.round(x * 1000) / 10}% ${Math.round(y * 1000) / 10}%`;
+  cache.set(image, { source, width, height, saliency });
+  return saliency;
+}
+
+/** On load or resize, apply these CSS px width/height and objectPosition to a centered object-fit:cover image. */
+export function getFramePhotoLayout(image: HTMLImageElement, viewportWidth: number, viewportHeight: number): FramePhotoLayout {
+  return calculateFramePhotoLayout(inspectPhoto(image), image.naturalWidth, image.naturalHeight, viewportWidth, viewportHeight);
+}
+
+/** Position for the old full-cover behavior; use getFramePhotoLayout for Window Light. */
+export function getFrameObjectPosition(image: HTMLImageElement, viewportWidth: number, viewportHeight: number): string {
+  return cssPosition(frameCropPosition(inspectPhoto(image), image.naturalWidth, image.naturalHeight, viewportWidth, viewportHeight));
 }
