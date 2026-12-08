@@ -179,15 +179,16 @@ async function test(mode, id, plant, width, height) {
   assert.equal(await js(`(() => {
     const arrow = document.querySelector(".fn-journal-arrow");
     const style = getComputedStyle(arrow);
+    const inheritedInk = getComputedStyle(arrow.closest(".fn-caption")).color;
     const rect = arrow.getBoundingClientRect();
     const link = arrow.closest("a");
     return rect.width === 19 && rect.height === 19 &&
-      style.backgroundColor === "rgba(0, 0, 0, 0)" && style.color === "rgb(83, 112, 90)" &&
+      style.backgroundColor === "rgba(0, 0, 0, 0)" && style.color === inheritedInk &&
       style.borderTopLeftRadius === "0px" &&
       arrow.getAttribute("aria-hidden") === "true" && link.getAttribute("aria-label").startsWith("Open journal for ") &&
       !link.contains(arrow.closest(".fn-card").querySelector(".fn-water button"));
   })()`), true);
-  console.log(`${mode} ${width}×${height}: green journal glyph, no badge, existing link PASS`);
+  console.log(`${mode} ${width}×${height}: original journal ink, no badge, existing link PASS`);
   await shot("gallery");
   const tabSlots = () => js(`Array.from(document.querySelector('.fn-gallery-mobile').children).map((e) => {const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height];})`);
   const gallerySlots = mode === "phone" ? await tabSlots() : null;
