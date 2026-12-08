@@ -39,6 +39,54 @@
   background: #f0f1e6;
   overflow: auto;
 }
+.fn-sidebar-toggle,
+.fn-sidebar-pane[hidden] {
+  display: none;
+}
+@media (min-width: 701px) {
+  .fn-sidebar {
+    padding: 0;
+    overflow: hidden;
+  }
+  .fn-sidebar-pane {
+    height: 100%;
+    padding: 35px 22px;
+    overflow: auto;
+  }
+  .fn-sidebar-pane > .fn-brand {
+    margin-inline-start: 30px;
+  }
+  .fn-sidebar-toggle {
+    position: absolute;
+    z-index: 1;
+    inset-inline-start: 2px;
+    inset-block-start: 24px;
+    display: grid;
+    place-items: center;
+    inline-size: 44px;
+    block-size: 44px;
+    color: var(--ink);
+    background: #f0f1e6;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  .fn-sidebar-toggle:hover,
+  .fn-sidebar-toggle:focus-visible {
+    background: var(--tab-selected-bg);
+  }
+  .fn-sidebar-toggle:focus-visible {
+    outline: 2px solid #456952;
+    outline-offset: -2px;
+  }
+  .fn-shell[data-sidebar-collapsed="true"] {
+    grid-template-columns: 48px minmax(0, 1fr);
+    max-width: none;
+  }
+  .fn-shell[data-sidebar-collapsed="true"] .fn-main {
+    max-width: none;
+    padding-inline: clamp(24px, 3vw, 54px);
+  }
+}
 .fn-brand {
   display: flex;
   gap: 9px;
@@ -573,8 +621,7 @@
     margin: 0 0 0 auto;
     letter-spacing: 0.12em;
   }
-  .fn-sidebar nav,
-  .fn-sidebar > a.fn-brand,
+  .fn-sidebar-pane,
   .fn-detail-nav > .fn-back {
     display: none;
   }

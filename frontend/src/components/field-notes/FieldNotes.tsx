@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -13,6 +13,8 @@ import {
   ImageIcon,
   Leaf,
   NotebookPen,
+  PanelLeftClose,
+  PanelLeftOpen,
   Search,
   Sprout,
   X,
@@ -627,56 +629,82 @@ function MobileGalleryNav({ gallery }: { gallery: boolean }) {
     </nav>
   );
 }
+const SidebarState = createContext({ collapsed: false, toggle: () => {} });
+
+/** Retain the rail preference while navigating between routes without changing the initial layout. */
+export function FieldNotesSidebarState({ children }: { children: ReactNode }) {
+  const [collapsed, setCollapsed] = useState(false);
+  return (
+    <SidebarState.Provider value={{ collapsed, toggle: () => setCollapsed((before) => !before) }}>
+      {children}
+    </SidebarState.Provider>
+  );
+}
+
 export function FieldNotes({ plantId }: { plantId?: number }) {
+  const { collapsed, toggle } = useContext(SidebarState);
   const q = useQuery({
     queryKey: catalogKey,
     queryFn: () => call<Specimen[]>(endpoint()),
   });
   return (
     <>
-      <div className="fn-shell">
+      <div className="fn-shell" data-sidebar-collapsed={collapsed}>
         <aside className="fn-sidebar">
-          <Link className="fn-brand" href="/field-notes">
-            <Sprout aria-hidden size={27} strokeWidth={1.5} />
-            Planted<span>Field Notes</span>
-          </Link>
+          <button
+            type="button"
+            className="fn-sidebar-toggle"
+            aria-label={collapsed ? "Show sidebar" : "Hide sidebar"}
+            aria-expanded={!collapsed}
+            aria-controls="fn-sidebar-pane"
+            title={collapsed ? "Show sidebar" : "Hide sidebar"}
+            onClick={toggle}
+          >
+            {collapsed ? <PanelLeftOpen aria-hidden="true" size={20} /> : <PanelLeftClose aria-hidden="true" size={20} />}
+          </button>
           <div className="fn-brand fn-mobile-brand">
             <Sprout aria-hidden size={27} strokeWidth={1.5} />
             Planted<span>Field Notes</span>
           </div>
-          <nav aria-label="Plant collection">
-            <Link
-              className={"fn-all " + (!plantId ? "active" : "")}
-              href="/field-notes"
-              aria-current={!plantId ? "page" : undefined}
-            >
-              Plant gallery
+          <div className="fn-sidebar-pane" id="fn-sidebar-pane" hidden={collapsed}>
+            <Link className="fn-brand" href="/field-notes">
+              <Sprout aria-hidden size={27} strokeWidth={1.5} />
+              Planted<span>Field Notes</span>
             </Link>
-            <button
-              className="fn-side-plant fn-side-frame"
-              type="button"
-              disabled
-              aria-label="Frame mode"
-              aria-describedby="fn-side-frame-hint"
-            >
-              <span><ImageIcon size={17} aria-hidden="true" /> Frame mode</span>
-              <small id="fn-side-frame-hint">Not in this preview</small>
-            </button>
-            <p className="fn-key">Your plants</p>
-            {q.data?.map((p) => (
+            <nav aria-label="Plant collection">
               <Link
-                className={
-                  "fn-side-plant " + (p.id === plantId ? "active" : "")
-                }
-                href={"/field-notes/" + p.id}
-                key={p.id}
-                aria-current={p.id === plantId ? "page" : undefined}
+                className={"fn-all " + (!plantId ? "active" : "")}
+                href="/field-notes"
+                aria-current={!plantId ? "page" : undefined}
               >
-                <span>{plantLabel(p)}</span>
-                <small>{p.location}</small>
+                Plant gallery
               </Link>
-            ))}
-          </nav>
+              <button
+                className="fn-side-plant fn-side-frame"
+                type="button"
+                disabled
+                aria-label="Frame mode"
+                aria-describedby="fn-side-frame-hint"
+              >
+                <span><ImageIcon size={17} aria-hidden="true" /> Frame mode</span>
+                <small id="fn-side-frame-hint">Not in this preview</small>
+              </button>
+              <p className="fn-key">Your plants</p>
+              {q.data?.map((p) => (
+                <Link
+                  className={
+                    "fn-side-plant " + (p.id === plantId ? "active" : "")
+                  }
+                  href={"/field-notes/" + p.id}
+                  key={p.id}
+                  aria-current={p.id === plantId ? "page" : undefined}
+                >
+                  <span>{plantLabel(p)}</span>
+                  <small>{p.location}</small>
+                </Link>
+              ))}
+            </nav>
+          </div>
         </aside>
         <main id="journal-content" className="fn-main">
           {plantId ? (

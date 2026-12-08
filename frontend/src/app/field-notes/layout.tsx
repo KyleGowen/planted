@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { Metadata } from "next";
+import { FieldNotesSidebarState } from "@/components/field-notes/FieldNotes";
 import "./field-notes.css";
 export const metadata: Metadata = {
   title: "Field Notes · Planted",
@@ -11,7 +12,7 @@ export default function Layout({ children }: { children: ReactNode }) {
       <a href="#journal-content" className="fn-skip">
         Skip to content
       </a>
-      {children}
+      <FieldNotesSidebarState>{children}</FieldNotesSidebarState>
     </div>
   );
 }

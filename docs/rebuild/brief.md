@@ -17,7 +17,7 @@ One Docker Compose startup, one host and shared database, responsive desktop and
 
 ## Approved visual and usability decisions
 
-- Calm Field Notes light theme; ample photos and fast image loading. Desktop plant rail stays visible; mobile has one large photo per row and Gallery/Reminders bottom navigation. Cards show name and room; scientific details belong on the plant page. Serif heading/sans UI is provisional; palette remains open. No rigid photo-versus-advice ordering required on phone.
+- Calm Field Notes light theme; ample photos and fast image loading. Desktop plant navigation can collapse to a slim rail to widen the gallery and journal, and stays collapsed as you move between those views; mobile has one large photo per row and Gallery/Reminders bottom navigation. Cards show name and room; scientific details belong on the plant page. Serif heading/sans UI is provisional; palette remains open. No rigid photo-versus-advice ordering required on phone.
 - One search across room, name, species and genus plus room filters. Full-screen photo viewer with older photos swipeable, separate from the care timeline.
 - Reminders separate Past due, Today and Coming up. Restrained color plus clear labels. Action-specific Log check/Log watering vs Snooze. Clear all overdue next to + Reminder, with Undo, no care log or future schedule changes. Hide the clear button and Past due section at zero.
 - Window Light Frame Mode is one tap from gallery. Full-bleed latest photo only per plant, discreet caption, rotates every ten minutes, see-through Next button with visible rim and arrow; Right Arrow on desktop. No dashboard, countdown or push alerts.

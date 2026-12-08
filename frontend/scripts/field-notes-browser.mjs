@@ -287,6 +287,51 @@ async function test(mode, id, plant, width, height) {
           nativeVirtualKeyCode: code,
         });
     };
+    if (mode === "desktop") {
+      const sidebar = "document.querySelector('.fn-sidebar-toggle')";
+      const activateToggle = async () => {
+        const pressed = { key: " ", code: "Space", windowsVirtualKeyCode: 32 };
+        await c("Input.dispatchKeyEvent", { ...pressed, type: "keyDown", text: " " });
+        await c("Input.dispatchKeyEvent", { ...pressed, type: "keyUp" });
+      };
+      for (let n = 0; n < 4 && !(await js("document.activeElement?.matches('.fn-sidebar-toggle')")); n++) {
+        await key("Tab", 9);
+      }
+      assert.equal(await js("document.activeElement?.getAttribute('aria-label')"), "Hide sidebar");
+      assert.deepEqual(await js("(() => { const s=getComputedStyle(document.activeElement); return [s.outlineColor,s.outlineStyle,s.outlineWidth]; })()"), ["rgb(69, 105, 82)","solid","2px"]);
+      const toggleRect = await js(String.raw`JSON.stringify(document.querySelector('.fn-sidebar-toggle').getBoundingClientRect().toJSON())`);
+      const galleryExpanded = await js("document.querySelector('.fn-grid').getBoundingClientRect().width");
+      await activateToggle();
+      await until("document.querySelector('.fn-sidebar-toggle')?.getAttribute('aria-expanded')==='false'");
+      assert.equal(await js("document.activeElement?.getAttribute('aria-label')"), "Show sidebar");
+      assert.equal(await js("JSON.stringify(document.querySelector('.fn-sidebar-toggle').getBoundingClientRect().toJSON())"), toggleRect);
+      assert.equal(await js("document.querySelector('#fn-sidebar-pane').getClientRects().length"), 0);
+      assert.equal(await js("getComputedStyle(document.querySelector('.fn-sidebar')).position"), "sticky");
+      assert.equal(await js("document.querySelector('.fn-sidebar').getBoundingClientRect().width"), 48);
+      assert((await js("document.querySelector('.fn-grid').getBoundingClientRect().width")) > galleryExpanded + 160);
+      assert.equal(await js("document.documentElement.scrollWidth <= innerWidth + 1"), true);
+      await key("Tab", 9);
+      assert.equal(await js("document.activeElement?.type"), "search");
+      // Navigate without reopening: the layout provider must keep the rail collapsed.
+      await js(`document.querySelector('[aria-label="Open journal for ${plant}"]').click()`);
+      await until(`document.querySelector('h1')?.textContent===${JSON.stringify(plant)} && !!document.querySelector('#fn-note')`);
+      assert.equal(await js("document.querySelector('.fn-sidebar-toggle').getAttribute('aria-expanded')"), "false");
+      const journalCollapsed = await js("document.querySelector('.fn-detail-grid').getBoundingClientRect().width");
+      await js(sidebar + ".focus()");
+      await activateToggle();
+      await until("document.querySelector('.fn-sidebar-toggle')?.getAttribute('aria-expanded')==='true'");
+      assert.equal(await js("document.activeElement?.getAttribute('aria-label')"), "Hide sidebar");
+      assert.equal(await js("document.querySelector('.fn-sidebar-pane [aria-current=page]')?.getAttribute('href')"), "/field-notes/" + id);
+      assert((await js("document.querySelector('.fn-detail-grid').getBoundingClientRect().width")) < journalCollapsed - 160);
+      assert.equal(await js("document.documentElement.scrollWidth <= innerWidth + 1"), true);
+      await js("document.querySelector('.fn-detail-nav > a.fn-back').click()");
+      await until("document.querySelector('h1')?.textContent==='Plant gallery' && !!document.querySelector('.fn-search input')");
+      assert.equal(await js("document.querySelector('.fn-sidebar-toggle').getAttribute('aria-expanded')"), "true");
+      console.log("desktop: keyboard collapse, sticky rail, actual gallery/journal width growth, selected plant, and reversible focus PASS");
+    } else {
+      assert.equal(await js("document.querySelector('.fn-sidebar-toggle').getClientRects().length"), 0);
+      assert.equal(await js("document.querySelector('.fn-mobile-brand').getClientRects().length"), 1);
+    }
     for (
       let tabs = 0;
       tabs < 9 && !(await js("document.activeElement?.type==='search'"));
