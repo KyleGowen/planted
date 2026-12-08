@@ -5,6 +5,8 @@ export interface Specimen {
   species?: string | null;
   genus?: string | null;
   photoUrl?: string | null;
+  latestPhotoUrl?: string | null;
+  latestPhotoAt?: string | null;
 }
 export interface Job {
   id: string;
@@ -17,11 +19,21 @@ export interface JournalEntry {
   photoUrl?: string | null;
   createdAt: string;
   suggestion?: string | null;
+  suggestionId?: string | null;
+  suggestionKind?: "SOIL" | "LIGHT" | "GENERAL" | null;
+  suggestionAction?: "SCHEDULED" | "DISMISSED" | null;
+}
+export interface CareCorrection {
+  entryId: string;
+  operationId: string;
+  legacyWater: boolean;
 }
 export interface PlantJournal extends Specimen {
   history: JournalEntry[];
+  photos?: { photoUrl: string; createdAt: string }[];
   updates: Job[];
   careReminderDue: boolean;
+  careCorrections?: CareCorrection[];
   watering: {
     lastWateredAt?: string | null;
     nextWateringInstruction?: string | null;

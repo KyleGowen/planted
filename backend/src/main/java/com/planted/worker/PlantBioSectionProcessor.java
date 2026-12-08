@@ -104,6 +104,9 @@ public class PlantBioSectionProcessor {
         Plant plant = plantRepository.findById(plantId)
                 .orElseThrow(() -> new IllegalArgumentException("Plant not found: " + plantId));
 
+        if (sectionKey == PlantBioSectionKey.SPECIES_ID && plant.isFieldIdentityConfirmed()) {
+            return;
+        }
         BioSectionContext ctx = buildContext(plant);
 
         // Sections other than SPECIES_ID need a resolved species name to be meaningful.

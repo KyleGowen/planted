@@ -1,0 +1,6 @@
+target/
+data/
+**/.env*
+src/main/resources/application-local.yml
+src/main/resources/application-local.properties
+.DS_Store

@@ -9,7 +9,8 @@ import java.util.*;
 @RestController @RequestMapping("/api/field-notes")
 public class FieldNotesController {
     private final FieldNotes notes;
-    FieldNotesController(FieldNotes notes){this.notes=notes;}
+    private final FieldCareReminders careReminders;
+    FieldNotesController(FieldNotes notes,FieldCareReminders careReminders){this.notes=notes;this.careReminders=careReminders;}
     @GetMapping("/plants") public List<Map<String,Object>> plants(){return notes.plants();}
     @GetMapping("/plants/{plant}") public Map<String,Object> plant(@PathVariable long plant){return notes.detail(plant);}
     @PostMapping(value="/plants/{plant}/updates",consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -25,11 +26,12 @@ public class FieldNotesController {
             case NOT_FAILED -> ResponseEntity.status(HttpStatus.CONFLICT).build();
         };
     }
-    @PostMapping("/plants/{plant}/watered") public Map<String,UUID> water(@PathVariable long plant,@RequestParam UUID requestId){notes.water(plant,requestId);return Map.of("id",requestId);}
+    @PostMapping("/plants/{plant}/watered") public Map<String,UUID> water(@PathVariable long plant,@RequestParam UUID requestId){careReminders.quickWater(plant,requestId);return Map.of("id",requestId);}
     @DeleteMapping("/plants/{plant}/watered/{id}") @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void undo(@PathVariable long plant,@PathVariable UUID id){notes.undo(plant,id);}
+    public void undo(@PathVariable long plant,@PathVariable UUID id){careReminders.undoQuickWater(plant,id);}
     @GetMapping("/photos/{id}")
     public ResponseEntity<byte[]> media(@PathVariable UUID id){
-        return notes.media(id).map(m->ResponseEntity.ok().header("X-Content-Type-Options","nosniff").contentType(MediaType.parseMediaType(m.mime())).body(m.bytes())).orElseGet(()->ResponseEntity.notFound().build());
+        return notes.media(id).map(m->ResponseEntity.ok().cacheControl(CacheControl.maxAge(java.time.Duration.ofHours(1)).cachePrivate())
+            .header("X-Content-Type-Options","nosniff").contentType(MediaType.parseMediaType(m.mime())).body(m.bytes())).orElseGet(()->ResponseEntity.notFound().build());
     }
 }

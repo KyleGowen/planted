@@ -1,6 +1,5 @@
 package com.planted.fieldnotes;
 
-import com.planted.service.HistorySummaryDayZoneResolver;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,18 +16,26 @@ import java.util.*;
 @Service
 public class FieldNotes {
     private final JdbcTemplate db;
-    private final HistorySummaryDayZoneResolver dayZones;
-    FieldNotes(JdbcTemplate db, HistorySummaryDayZoneResolver dayZones) {
+    private final FieldReminderRead reminderRead;
+    FieldNotes(JdbcTemplate db, FieldReminderRead reminderRead) {
         this.db=db;
-        this.dayZones=dayZones;
+        this.reminderRead=reminderRead;
     }
 
     private static final String CARD="""
         select p.id,coalesce(nullif(p.name,''),p.species_label,'Unnamed plant') name,p.location,
                coalesce(p.species_label,p.species) species,p.genus,
                case when i.storage_type='LOCAL' then '/images/'||i.storage_path
-                    when i.storage_type='URL' then i.storage_path end as "photoUrl"
+                    when i.storage_type='URL' then i.storage_path end as "photoUrl",
+               latest.url as "latestPhotoUrl",latest."takenAt" as "latestPhotoAt"
         from plants p left join plant_images i on i.id=p.primary_image_id and i.plant_id=p.id
+        left join lateral (
+            select case when pi.storage_type='LOCAL' then '/images/'||pi.storage_path else pi.storage_path end as url,
+                   coalesce(pi.captured_at,pi.created_at) as "takenAt"
+            from plant_images pi where pi.plant_id=p.id and pi.storage_type in ('LOCAL','URL')
+            and pi.image_type in ('ORIGINAL_UPLOAD','HISTORY_NOTE','PRUNE_UPDATE')
+            order by "takenAt" desc,pi.id desc limit 1
+        ) latest on true
         where p.status='ACTIVE'
         """;
     List<Map<String,Object>> plants(){ return db.queryForList(CARD+" order by lower(p.name) nulls last,p.id"); }
@@ -37,15 +44,49 @@ public class FieldNotes {
         var cards=db.queryForList(CARD+" and p.id=?",plant);
         if(cards.isEmpty()) throw new IllegalArgumentException("Plant not found");
         var detail=new LinkedHashMap<>(cards.get(0));
+        detail.put("photos",db.queryForList("""
+            select case when storage_type='LOCAL' then '/images/'||storage_path else storage_path end as "photoUrl",
+                   coalesce(captured_at,created_at) as "createdAt"
+            from plant_images where plant_id=? and storage_type in ('LOCAL','URL')
+            and image_type in ('ORIGINAL_UPLOAD','HISTORY_NOTE','PRUNE_UPDATE')
+            order by coalesce(captured_at,created_at) desc,id desc
+            """,plant));
         detail.put("history",db.queryForList("""
             select * from (
-              select 'note-'||h.id as id,h.note_text note,h.created_at as "createdAt",s.suggestion,
+              select 'note-'||h.id as id,h.note_text note,h.created_at as "createdAt",
+                     case when s.suggestion_action is distinct from 'DISMISSED' then s.suggestion end as suggestion,
+                     s.id as "suggestionId",s.suggestion_kind as "suggestionKind",s.suggestion_action as "suggestionAction",
                      case when i.storage_type='LOCAL' then '/images/'||i.storage_path
                           when i.storage_type='URL' then i.storage_path end as "photoUrl"
               from plant_history_entries h left join field_updates s on s.history_id=h.id and s.status='SAVED'
               left join plant_images i on i.id=h.image_id where h.plant_id=?
-              union all select 'water-'||e.id,'Watered',e.watered_at,null,null from plant_watering_events e where e.plant_id=?
+              union all select 'water-'||e.id,'Watered',e.watered_at,null,null,null,null,null from plant_watering_events e where e.plant_id=?
+              union all select 'fert-'||e.id,'Fertilized',e.fertilized_at,null,null,null,null,null from plant_fertilizer_events e where e.plant_id=?
+              union all select 'prune-'||e.id,'Pruned',e.pruned_at,null,null,null,null,null from plant_prune_events e where e.plant_id=?
             ) events order by "createdAt" desc,id desc limit 100
+            """,plant,plant,plant,plant));
+        detail.put("careCorrections",db.queryForList("""
+            select "entryId","operationId","legacyWater" from (
+              select 'water-'||r.event_id as "entryId",r.id as "operationId",o.id is null as "legacyWater"
+              from field_water_receipts r left join field_care_operations o on o.id=r.id
+              where r.plant_id=? and not r.undone and coalesce(o.undone,false)=false
+                and r.event_id=(select id from plant_watering_events where plant_id=r.plant_id
+                                order by watered_at desc,id desc limit 1)
+              union all
+              select case o.kind when 'FERTILIZE' then 'fert-' when 'PRUNE' then 'prune-' else 'note-' end || o.event_id,
+                     o.id,false
+              from field_care_operations o where o.plant_id=? and o.action='LOG' and not o.undone
+                and o.event_id=case o.kind
+                  when 'FERTILIZE' then (select id from plant_fertilizer_events where plant_id=o.plant_id order by fertilized_at desc,id desc limit 1)
+                  when 'PRUNE' then (select id from plant_prune_events where plant_id=o.plant_id order by pruned_at desc,id desc limit 1)
+                  when 'CHECK' then (select id from plant_history_entries where plant_id=o.plant_id and note_text='Soil checked' order by created_at desc,id desc limit 1)
+                end
+            ) latest
+            where not exists (
+              select 1 from field_care_operation_changes c
+              left join field_care_reminders r on r.id=c.reminder_id
+              where c.operation_id=latest."operationId" and r.revision is distinct from c.applied_revision
+            )
             """,plant,plant));
         detail.put("updates",db.queryForList("""
             select id,status,attempts from field_updates where plant_id=? and status<>'SAVED' and dismissed_at is null
@@ -56,25 +97,8 @@ public class FieldNotes {
                    (select next_watering_instruction from plant_reminder_state where plant_id=?) as "nextWateringInstruction",
                    (select field_next_water_check_at from plant_reminder_state where plant_id=?) as "nextWateringAt"
             """,plant,plant,plant));
-        detail.put("careReminderDue", hasDueCareReminder(plant));
+        detail.put("careReminderDue", reminderRead.hasDue(plant));
         return detail;
-    }
-
-    private boolean hasDueCareReminder(long plant){
-        return Boolean.TRUE.equals(db.query("""
-            select p.latitude,p.longitude,s.watering_due,s.watering_overdue,
-                   s.fertilizer_due,s.pruning_due,s.field_next_water_check_at
-            from plants p left join plant_reminder_state s on s.plant_id=p.id
-            where p.id=?
-            """,rs -> {
-                if(!rs.next()) return false;
-                if(rs.getBoolean("fertilizer_due")||rs.getBoolean("pruning_due")) return true;
-                OffsetDateTime waterCheck=rs.getObject("field_next_water_check_at",OffsetDateTime.class);
-                // Older records may only have a computed due flag and no scheduled check date.
-                if(waterCheck==null) return rs.getBoolean("watering_due")||rs.getBoolean("watering_overdue");
-                ZoneId zone=dayZones.resolveZone(rs.getObject("latitude",Double.class),rs.getObject("longitude",Double.class));
-                return onOrBeforeLocalToday(waterCheck,Instant.now(),zone);
-            },plant));
     }
 
     static boolean onOrBeforeLocalToday(OffsetDateTime due,Instant now,ZoneId zone){

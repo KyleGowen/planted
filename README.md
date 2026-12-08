@@ -62,6 +62,10 @@ GET /api/plants/{id} → serve from plant_bio_sections cache;
 
 ---
 
+## Field Notes one-command setup
+
+Use the [Field Notes local operations guide](docs/rebuild/local-operations.md) for the isolated Docker Compose stack, home-network access, automatic backups, and a disposable restore rehearsal. The instructions below describe the legacy development stack.
+
 ## Local Development Setup
 
 ### Prerequisites

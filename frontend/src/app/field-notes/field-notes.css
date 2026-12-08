@@ -46,37 +46,49 @@
 @media (min-width: 701px) {
   .fn-sidebar {
     padding: 0;
-    overflow: hidden;
+    overflow: visible;
   }
   .fn-sidebar-pane {
     height: 100%;
     padding: 35px 22px;
     overflow: auto;
   }
-  .fn-sidebar-pane > .fn-brand {
-    margin-inline-start: 30px;
-  }
   .fn-sidebar-toggle {
     position: absolute;
     z-index: 1;
-    inset-inline-start: 2px;
-    inset-block-start: 24px;
+    /* Half the hit target plus the sidebar's 1px divider. */
+    inset-inline-end: -23px;
+    inset-block-start: 113px;
+    transform: translateY(-50%);
     display: grid;
     place-items: center;
     inline-size: 44px;
-    block-size: 44px;
-    color: var(--ink);
-    background: #f0f1e6;
-    border-radius: 8px;
+    block-size: 48px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
     cursor: pointer;
   }
-  .fn-sidebar-toggle:hover,
-  .fn-sidebar-toggle:focus-visible {
+  .fn-sidebar-handle {
+    display: grid;
+    place-items: center;
+    inline-size: 20px;
+    block-size: 36px;
+    border: 1px solid var(--rule);
+    border-radius: 10px;
+    background: var(--paper);
+  }
+  .fn-sidebar-toggle:is(:hover, :focus-visible) .fn-sidebar-handle {
+    color: var(--tab-selected-ink);
     background: var(--tab-selected-bg);
   }
   .fn-sidebar-toggle:focus-visible {
+    outline: none;
+  }
+  .fn-sidebar-toggle:focus-visible .fn-sidebar-handle {
     outline: 2px solid #456952;
-    outline-offset: -2px;
+    outline-offset: 2px;
   }
   .fn-shell[data-sidebar-collapsed="true"] {
     grid-template-columns: 48px minmax(0, 1fr);
@@ -170,16 +182,22 @@
   font-size: clamp(43px, 5.5vw, 88px);
   margin: 9px 0;
 }
-.fn-heading > p:not(.fn-key) {
+.fn-heading > p:not(.fn-key),
+.fn-gallery-heading > div > p:not(.fn-key) {
   color: var(--muted);
   font-size: 15px;
   margin: 12px 0;
 }
-.fn-side-frame:disabled {
-  align-items: flex-start;
-  width: 100%;
-  color: var(--muted);
-  opacity: 1;
+.fn-gallery-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+.fn-gallery-add {
+  text-decoration: none;
+  align-self: center;
 }
 .fn-side-frame > span {
   display: inline-flex;
@@ -378,7 +396,12 @@
   align-items: start;
 }
 .fn-hero {
+  display: block;
   aspect-ratio: 1.15;
+}
+.fn-hero > .fn-photo {
+  object-fit: contain;
+  image-orientation: from-image;
 }
 .fn-plate-caption {
   font-size: 12px;
@@ -795,3 +818,13 @@
     align-items: center;
   }
 }
+
+.fn-suggestion-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 10px;
+}
+
+.fn-journal-quick-care { display: flex; flex-wrap: wrap; gap: 7px; }

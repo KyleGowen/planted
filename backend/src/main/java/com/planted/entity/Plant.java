@@ -75,6 +75,10 @@ public class Plant {
     @Column(name = "illustrated_image_asset_id")
     private Long illustratedImageAssetId;
 
+    /** Species reviewed during Field Notes intake; photo jobs must not change it. */
+    @Column(name = "field_identity_confirmed", nullable = false)
+    private boolean fieldIdentityConfirmed;
+
     @Column(name = "species_label")
     private String speciesLabel;
 

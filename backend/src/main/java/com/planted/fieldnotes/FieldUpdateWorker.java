@@ -29,13 +29,17 @@ class FieldUpdateWorker {
         if(job==null)return;
         try{
             String context=db.queryForObject("""
-                  select concat_ws('; ',nullif(p.species_label,''),'Room: '||nullif(p.location,''),
-                       'Last watering: '||(select max(watered_at)::date from plant_watering_events where plant_id=p.id),
-                       'Recent observations: '||(select string_agg(note_text,'; ') from
-                            (select note_text from plant_history_entries where plant_id=p.id and note_text is not null order by created_at desc limit 3) recent))
+                  select concat_ws('; ',nullif(p.species_label,''),'Growing context: '||p.growing_context,
+                       'Days since last watering: '||(select current_date-max(watered_at)::date
+                            from plant_watering_events where plant_id=p.id),
+                       'Watering events in the last 14 days: '||(select count(*) from plant_watering_events
+                            where plant_id=p.id and watered_at>=now()-interval '14 days'),
+                       'Recent observations: '||(select string_agg(left(note_text,180),'; ' order by created_at desc,id desc) from
+                            (select id,note_text,created_at from plant_history_entries where plant_id=p.id
+                             and note_text is not null order by created_at desc,id desc limit 3) recent))
                   from plants p where p.id=?
                   """,String.class,job.plant);
-            String advice=engine.suggest(context,job.note,job.photo,job.mime);
+            AdviceEngine.Suggestion advice=engine.suggest(context,job.note,job.photo,job.mime);
             tx.executeWithoutResult(t->publish(job,advice));
         }catch(RuntimeException e){
             LOG.warn("Field update {} attempt {} did not publish ({})",job.id,job.attempts,e.getClass().getSimpleName());
@@ -61,10 +65,11 @@ class FieldUpdateWorker {
             return list.isEmpty()?null:list.get(0);
         });
     }
-    private void publish(Work j,String advice){
-        if(db.queryForList("select id from field_updates where id=? and lease=? and status='RUNNING' for update",j.id,j.lease).isEmpty())return;
+    private void publish(Work j,AdviceEngine.Suggestion advice){
+        // Match submit/retry/dismiss lock order so a replay cannot deadlock with publication.
         if(db.queryForList("select id from plants where id=? and status='ACTIVE' for update",j.plant).isEmpty())
             throw new AdviceEngine.Unavailable(false);
+        if(db.queryForList("select id from field_updates where id=? and lease=? and status='RUNNING' for update",j.id,j.lease).isEmpty())return;
         Long img=null;
         if(j.photo!=null){
             img=db.queryForObject("""
@@ -79,6 +84,7 @@ class FieldUpdateWorker {
                 """,img,j.plant,j.id);
         }
         Long history=db.queryForObject("insert into plant_history_entries(plant_id,note_text,image_id,created_at) select plant_id,note,?,created_at from field_updates where id=? returning id",Long.class,img,j.id);
-        db.update("update field_updates set status='SAVED',history_id=?,suggestion=?,lease=null where id=? and lease=?",history,advice,j.id,j.lease);
+        db.update("update field_updates set status='SAVED',history_id=?,suggestion=?,suggestion_kind=?,lease=null where id=? and lease=?",
+            history,advice==null?null:advice.text(),advice==null?null:advice.kind().name(),j.id,j.lease);
     }
 }

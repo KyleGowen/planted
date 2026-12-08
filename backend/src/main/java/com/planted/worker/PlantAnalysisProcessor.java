@@ -133,12 +133,12 @@ public class PlantAnalysisProcessor {
             analysisRepository.save(analysis);
 
             // Denormalize key fields onto the plant root for fast reads
-            if (result.getGenus() != null) plant.setGenus(result.getGenus());
-            if (result.getSpecies() != null) plant.setSpecies(result.getSpecies());
-            if (result.getVariety() != null) plant.setVariety(result.getVariety());
-            plant.setTaxonomicFamily(analysis.getTaxonomicFamily());
-            if (heading != null) {
-                plant.setSpeciesLabel(heading);
+            if (!plant.isFieldIdentityConfirmed()) {
+                if (result.getGenus() != null) plant.setGenus(result.getGenus());
+                if (result.getSpecies() != null) plant.setSpecies(result.getSpecies());
+                if (result.getVariety() != null) plant.setVariety(result.getVariety());
+                plant.setTaxonomicFamily(analysis.getTaxonomicFamily());
+                if (heading != null) plant.setSpeciesLabel(heading);
             }
             boolean hasHealthIssue = result.getHealthDiagnosis() != null
                     && !result.getHealthDiagnosis().isBlank()

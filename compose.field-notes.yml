@@ -1,0 +1,97 @@
+# Separate from docker-compose.yml (the legacy local development database).
+name: planted-field-notes
+services:
+  postgres:
+    image: ${PLANTED_POSTGRES_IMAGE:-postgres:15-alpine}
+    environment:
+      POSTGRES_DB: planted_db
+      POSTGRES_USER: planted
+      POSTGRES_PASSWORD: ${PLANTED_DATABASE_PASSWORD:-planted-local-internal}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "planted", "-d", "planted_db"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    networks: [data]
+
+  backend:
+    image: ${PLANTED_IMAGE_PREFIX:-planted-field-notes-local}-api:local
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.field-notes
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: local${PLANTED_EXTRA_BACKEND_PROFILES:-}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/planted_db
+      SPRING_DATASOURCE_USERNAME: planted
+      SPRING_DATASOURCE_PASSWORD: ${PLANTED_DATABASE_PASSWORD:-planted-local-internal}
+      SPRING_FLYWAY_VALIDATE_ON_MIGRATE: "true"
+      # Next rewrites to the API container; preserve the exact allowed browser origin
+      # (including a chosen LAN port) when Spring sees the forwarded Origin header.
+      SPRING_APPLICATION_JSON: >-
+        {"planted":{"cors":{"allowed-origin-patterns":["http://${PLANTED_BIND_ADDRESS:-127.0.0.1}:${PLANTED_WEB_PORT:-23010}","http://localhost:${PLANTED_WEB_PORT:-23010}"]}}}
+      PLANTED_STORAGE_LOCAL_PATH: /var/lib/planted/images
+      PLANTED_WEATHER_ENABLED: ${PLANTED_WEATHER_ENABLED:-false}
+      PLANTED_OUTDOOR_REMINDER_REFRESH_ENABLED: ${PLANTED_OUTDOOR_REMINDER_REFRESH_ENABLED:-false}
+      PLANTED_HISTORY_DAY_BOUNDARY_ZONE: ${PLANTED_HISTORY_DAY_BOUNDARY_ZONE:-UTC}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    volumes:
+      - plant_images:/var/lib/planted/images
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8080"]
+      interval: 5s
+      timeout: 4s
+      retries: 24
+      start_period: 15s
+    networks: [data]
+
+  frontend:
+    image: ${PLANTED_IMAGE_PREFIX:-planted-field-notes-local}-web:local
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.field-notes
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${PLANTED_BIND_ADDRESS:-127.0.0.1}:${PLANTED_WEB_PORT:-23010}:3000"
+    environment:
+      PLANTED_API_PROXY_ORIGIN: http://backend:8080
+      NEXT_TELEMETRY_DISABLED: "1"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/field-notes/plants').then(r => { if (!r.ok) process.exitCode = 1 }).catch(() => process.exitCode = 1)"]
+      interval: 5s
+      timeout: 4s
+      retries: 24
+    networks: [data, web]
+
+  # Backs up the data of this Compose project, not the legacy installation.
+  backup:
+    image: ${PLANTED_POSTGRES_IMAGE:-postgres:15-alpine}
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGDATABASE: planted_db
+      PGUSER: planted
+      PGPASSWORD: ${PLANTED_DATABASE_PASSWORD:-planted-local-internal}
+    entrypoint: ["/bin/sh", "/opt/planted/backup.sh", "run"]
+    volumes:
+      - ./scripts/planted-backup.sh:/opt/planted/backup.sh:ro
+      - plant_images:/images:ro
+      - ${PLANTED_BACKUP_DIR:-./local-backups}:/backups
+    networks: [data]
+
+networks:
+  data:
+    internal: ${PLANTED_NETWORK_INTERNAL:-false}
+  web: {}
+
+volumes:
+  postgres_data:
+  plant_images:

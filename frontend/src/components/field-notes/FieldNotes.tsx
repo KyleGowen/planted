@@ -9,12 +9,13 @@ import {
   CalendarDays,
   Camera,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Droplet,
   ImageIcon,
   Leaf,
   NotebookPen,
-  PanelLeftClose,
-  PanelLeftOpen,
+  Plus,
   Search,
   Sprout,
   X,
@@ -26,11 +27,14 @@ import {
   matchesPlant,
   plantLabel,
   requestId,
+  type CareCorrection,
   type Job,
+  type JournalEntry,
   type PlantJournal,
   type Specimen,
 } from "@/lib/fieldNotes";
 import { plantImageSrc } from "@/lib/plantMediaUrl";
+import { HistoricalPhotoViewer } from "./HistoricalPhotoViewer";
 
 const catalogKey = ["field-notes", "plants"];
 const detailKey = (id: number) => ["field-notes", "plant", id];
@@ -70,7 +74,10 @@ function PlantPhoto({
     </div>
   );
 }
-function Watered({ plant }: { plant: Specimen }) {
+function QuickCare({ plant, kind = "WATER" }: { plant: Specimen; kind?: "WATER" | "FERTILIZE" }) {
+  const isWater = kind === "WATER";
+  const actionLabel = isWater ? "watering" : "fertilizing";
+  const savedLabel = isWater ? "Watered" : "Fertilized";
   const qc = useQueryClient();
   const [undo, setUndo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -90,27 +97,39 @@ function Watered({ plant }: { plant: Specimen }) {
     setErr("");
     try {
       if (undo) {
-        await call(endpoint(plant.id) + "/watered/" + undo, {
-          method: "DELETE",
-        });
+        await call(
+          isWater ? endpoint(plant.id) + "/watered/" + undo : "/api/field-notes/reminders/operations/" + undo + "/undo",
+          { method: isWater ? "DELETE" : "POST" },
+        );
         setUndo(null);
-        setStatus("Watering undone.");
+        setStatus(savedLabel + " entry undone.");
       } else {
         const id = key.current ?? (key.current = requestId());
-        const result = await call<{ id: string }>(
-          endpoint(plant.id) + "/watered?requestId=" + id,
-          { method: "POST" },
-        );
+        if (isWater) {
+          const result = await call<{ id: string }>(
+            endpoint(plant.id) + "/watered?requestId=" + id,
+            { method: "POST" },
+          );
+          setUndo(result.id);
+        } else {
+          const result = await call<{ operationId: string }>(
+            "/api/field-notes/reminders/plants/" + plant.id + "/log",
+            { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ requestId: id, kind }) },
+          );
+          setUndo(result.operationId);
+        }
         key.current = null;
-        setUndo(result.id);
-        setStatus("Watering logged.");
+        setStatus(savedLabel + " entry saved.");
       }
-      await qc.invalidateQueries({ queryKey: detailKey(plant.id) });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: detailKey(plant.id) }),
+        qc.invalidateQueries({ queryKey: ["field-notes", "reminders"] }),
+      ]);
     } catch {
       setErr(
         undo
           ? "Could not undo. Refresh to check the journal."
-          : "Could not confirm watering. Tap again to retry.",
+          : "Could not confirm " + actionLabel + ". Tap again to retry.",
       );
     } finally {
       lock.current = false;
@@ -125,11 +144,11 @@ function Watered({ plant }: { plant: Specimen }) {
         onClick={act}
         disabled={busy}
         aria-label={
-          undo ? "Undo watering" : "Log watering for " + plantLabel(plant)
+          undo ? "Undo " + actionLabel : "Log " + actionLabel + " for " + plantLabel(plant)
         }
       >
-        <Droplet size={16} />
-        {busy ? "Saving…" : undo ? "Undo watering" : "Watered"}
+        {isWater ? <Droplet size={16} aria-hidden="true" /> : <Sprout size={16} aria-hidden="true" />}
+        {busy ? "Saving…" : undo ? "Undo " + actionLabel : savedLabel}
       </button>
       <span className="fn-sr" role="status">
         {status}
@@ -153,10 +172,16 @@ function Gallery({ plants }: { plants: Specimen[] }) {
   );
   return (
     <>
-      <header className="fn-heading">
-        <p className="fn-key">The home collection</p>
-        <h1>Plant gallery</h1>
-        <p>Photos and field notes from around the house.</p>
+      <header className="fn-heading fn-gallery-heading">
+        <div>
+          <p className="fn-key">The home collection</p>
+          <h1>Plant gallery</h1>
+          <p>Photos and field notes from around the house.</p>
+        </div>
+        <Link className="fn-chip fn-gallery-add" href="/field-notes/add">
+          <Plus size={16} aria-hidden="true" />
+          Add plant
+        </Link>
       </header>
       <div className="fn-tools">
         <label className="fn-search">
@@ -211,7 +236,7 @@ function Gallery({ plants }: { plants: Specimen[] }) {
                 <ArrowUpRight className="fn-journal-arrow" size={19} aria-hidden="true" />
               </div>
             </Link>
-            <Watered plant={p} />
+            <QuickCare plant={p} />
           </article>
         ))}
       </div>
@@ -392,6 +417,87 @@ function AddUpdate({ id }: { id: number }) {
     </form>
   );
 }
+function CareSuggestion({ plantId, entry }: { plantId: number; entry: JournalEntry }) {
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const lock = useRef(false);
+  async function act(action: "dismiss" | "remind") {
+    if (lock.current || !entry.suggestionId) return;
+    lock.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      const path = endpoint(plantId) + "/suggestions/" + entry.suggestionId;
+      await call(path + (action === "remind" ? "/remind" : ""), {
+        method: action === "dismiss" ? "DELETE" : "POST",
+      });
+      await qc.invalidateQueries({ queryKey: detailKey(plantId) });
+      if (action === "remind") await qc.invalidateQueries();
+    } catch {
+      setError("Could not save that change. Try again.");
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="fn-suggestion">
+      <span className="fn-key">Care suggestion</span>
+      <p>{entry.suggestion}</p>
+      {entry.suggestionId && (
+        <div className="fn-suggestion-actions">
+          {entry.suggestionAction === "SCHEDULED" ? <span role="status">Check reminder scheduled.</span>
+            : entry.suggestionKind && (
+                <button type="button" className="fn-chip" disabled={busy} onClick={() => act("remind")}>Remind me to check tomorrow</button>
+              )}
+          <button type="button" className="fn-chip" disabled={busy} onClick={() => act("dismiss")}>Dismiss suggestion</button>
+        </div>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
+}
+function CorrectCare({ plantId, correction }: { plantId: number; correction: CareCorrection }) {
+  const qc = useQueryClient();
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const lock = useRef(false);
+  async function undo() {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      await call(
+        correction.legacyWater
+          ? endpoint(plantId) + "/watered/" + correction.operationId
+          : "/api/field-notes/reminders/operations/" + correction.operationId + "/undo",
+        { method: correction.legacyWater ? "DELETE" : "POST" },
+      );
+      await qc.invalidateQueries({ queryKey: ["field-notes"] });
+    } catch {
+      setError("Could not undo this entry. The care schedule may have changed.");
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="fn-suggestion-actions">
+      {confirming ? (
+        <>
+          <button type="button" className="fn-chip" disabled={busy} onClick={undo}>Undo entry</button>
+          <button type="button" className="fn-chip" disabled={busy} onClick={() => setConfirming(false)}>Cancel</button>
+        </>
+      ) : (
+        <button type="button" className="fn-chip" onClick={() => setConfirming(true)}>Correct entry</button>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
+}
 function Detail({ id }: { id: number }) {
   const qc = useQueryClient();
   const q = useQuery({
@@ -409,7 +515,7 @@ function Detail({ id }: { id: number }) {
     [error, setError] = useState("");
   const jobLock = useRef(false);
   const data = q.data;
-  const photoUrl = data?.photoUrl;
+  const photoUrl = data?.latestPhotoUrl === undefined ? data?.photoUrl : data.latestPhotoUrl;
   useEffect(() => {
     if (photoUrl) void qc.invalidateQueries({ queryKey: catalogKey });
   }, [photoUrl, qc]);
@@ -425,6 +531,7 @@ function Detail({ id }: { id: number }) {
       </div>
     );
   const jobs = data.updates.filter((j) => j.status !== "SAVED");
+  const corrections = new Map(data.careCorrections?.map((item) => [item.entryId, item]));
   async function actOnJob(j: Job, action: "retry" | "dismiss") {
     if (jobLock.current || j.status !== "FAILED") return;
     jobLock.current = true;
@@ -472,9 +579,11 @@ function Detail({ id }: { id: number }) {
       </header>
       <div className="fn-detail-grid">
         <div className="fn-plate">
-          <div className="fn-hero">
-            <PlantPhoto url={data.photoUrl} alt={plantLabel(data)} priority />
-          </div>
+          <HistoricalPhotoViewer photos={data.photos ?? data.history} latest={photoUrl} plantName={plantLabel(data)}>
+            <span className="fn-hero">
+              <PlantPhoto url={photoUrl} alt={plantLabel(data)} priority />
+            </span>
+          </HistoricalPhotoViewer>
           <div className="fn-plate-caption">
             <span>Latest photograph</span>
             <span className="fn-care-cue">
@@ -497,7 +606,10 @@ function Detail({ id }: { id: number }) {
                 <p>{data.watering.nextWateringInstruction}</p>
               )}
             </div>
-            <Watered plant={data} />
+            <div className="fn-journal-quick-care">
+              <QuickCare plant={data} />
+              <QuickCare plant={data} kind="FERTILIZE" />
+            </div>
           </div>
         </div>
         <AddUpdate id={id} />
@@ -550,11 +662,14 @@ function Detail({ id }: { id: number }) {
           <p className="fn-hint">No entries yet.</p>
         ) : (
           <ol>
-            {data.history.map((h) => (
+            {data.history.map((h) => {
+              const correction = corrections.get(String(h.id));
+              return (
               <li key={h.id}>
                 <time dateTime={h.createdAt}>{dateLabel(h.createdAt)}</time>
                 <div>
                   <p>{h.note || "Photo update"}</p>
+                  {correction && <CorrectCare plantId={id} correction={correction} />}
                   {h.photoUrl && (
                     <div className="fn-thumb">
                       <PlantPhoto
@@ -563,22 +678,21 @@ function Detail({ id }: { id: number }) {
                       />
                     </div>
                   )}
-                  {h.suggestion && (
-                    <div className="fn-suggestion">
-                      <span className="fn-key">Care suggestion</span>
-                      <p>{h.suggestion}</p>
-                    </div>
-                  )}
+                  {h.suggestion && <CareSuggestion plantId={id} entry={h} />}
                 </div>
               </li>
-            ))}
+              );
+            })}
           </ol>
         )}
       </section>
     </>
   );
 }
-function MobileGalleryNav({ gallery }: { gallery: boolean }) {
+type FieldNotesSection = "gallery" | "journal" | "reminders" | "add";
+
+function MobileGalleryNav({ section }: { section: FieldNotesSection }) {
+  const gallery = section === "gallery";
   return (
     <nav className="fn-gallery-mobile" aria-label="Field Notes navigation">
       <Link
@@ -589,28 +703,21 @@ function MobileGalleryNav({ gallery }: { gallery: boolean }) {
         <BookOpen aria-hidden="true" size={19} />
         <span>Gallery</span>
       </Link>
-      <button
-        type="button"
-        disabled
+      <Link
+        href="/field-notes/reminders"
         aria-label="Reminders"
-        aria-describedby="fn-mobile-reminders-hint"
+        aria-current={section === "reminders" ? "page" : undefined}
+        className={section === "reminders" ? "active" : undefined}
       >
         <CalendarDays aria-hidden="true" size={19} />
         <span>Reminders</span>
-        <small id="fn-mobile-reminders-hint">Not in preview</small>
-      </button>
-      {gallery ? (
-        <button
-          type="button"
-          disabled
-          aria-label="Frame mode"
-          aria-describedby="fn-mobile-frame-hint"
-        >
+      </Link>
+      {section === "gallery" ? (
+        <Link href="/field-notes/frame" aria-label="Frame mode">
           <ImageIcon aria-hidden="true" size={19} />
           <span>Frame mode</span>
-          <small id="fn-mobile-frame-hint">Not in preview</small>
-        </button>
-      ) : (
+        </Link>
+      ) : section === "journal" ? (
         <button
           type="button"
           className="fn-mobile-update"
@@ -625,7 +732,7 @@ function MobileGalleryNav({ gallery }: { gallery: boolean }) {
           <NotebookPen aria-hidden="true" size={19} />
           <span>Add update</span>
         </button>
-      )}
+      ) : null}
     </nav>
   );
 }
@@ -641,7 +748,15 @@ export function FieldNotesSidebarState({ children }: { children: ReactNode }) {
   );
 }
 
-export function FieldNotes({ plantId }: { plantId?: number }) {
+export function FieldNotes({
+  plantId,
+  section = plantId ? "journal" : "gallery",
+  children,
+}: {
+  plantId?: number;
+  section?: FieldNotesSection;
+  children?: ReactNode;
+}) {
   const { collapsed, toggle } = useContext(SidebarState);
   const q = useQuery({
     queryKey: catalogKey,
@@ -660,7 +775,9 @@ export function FieldNotes({ plantId }: { plantId?: number }) {
             title={collapsed ? "Show sidebar" : "Hide sidebar"}
             onClick={toggle}
           >
-            {collapsed ? <PanelLeftOpen aria-hidden="true" size={20} /> : <PanelLeftClose aria-hidden="true" size={20} />}
+            <span className="fn-sidebar-handle" aria-hidden="true">
+              {collapsed ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
+            </span>
           </button>
           <div className="fn-brand fn-mobile-brand">
             <Sprout aria-hidden size={27} strokeWidth={1.5} />
@@ -673,22 +790,23 @@ export function FieldNotes({ plantId }: { plantId?: number }) {
             </Link>
             <nav aria-label="Plant collection">
               <Link
-                className={"fn-all " + (!plantId ? "active" : "")}
+                className={"fn-all " + (section === "gallery" ? "active" : "")}
                 href="/field-notes"
-                aria-current={!plantId ? "page" : undefined}
+                aria-current={section === "gallery" ? "page" : undefined}
               >
                 Plant gallery
               </Link>
-              <button
-                className="fn-side-plant fn-side-frame"
-                type="button"
-                disabled
-                aria-label="Frame mode"
-                aria-describedby="fn-side-frame-hint"
+              <Link
+                className={"fn-side-plant fn-side-frame " + (section === "reminders" ? "active" : "")}
+                href="/field-notes/reminders"
+                aria-label="Reminders"
+                aria-current={section === "reminders" ? "page" : undefined}
               >
+                <span><CalendarDays size={17} aria-hidden="true" /> Reminders</span>
+              </Link>
+              <Link className="fn-side-plant fn-side-frame" href="/field-notes/frame" aria-label="Frame mode">
                 <span><ImageIcon size={17} aria-hidden="true" /> Frame mode</span>
-                <small id="fn-side-frame-hint">Not in this preview</small>
-              </button>
+              </Link>
               <p className="fn-key">Your plants</p>
               {q.data?.map((p) => (
                 <Link
@@ -707,7 +825,7 @@ export function FieldNotes({ plantId }: { plantId?: number }) {
           </div>
         </aside>
         <main id="journal-content" className="fn-main">
-          {plantId ? (
+          {children ?? (plantId ? (
             <Detail key={plantId} id={plantId} />
           ) : q.data ? (
             <Gallery plants={q.data} />
@@ -722,10 +840,10 @@ export function FieldNotes({ plantId }: { plantId?: number }) {
                 </button>
               )}
             </div>
-          )}
+          ))}
         </main>
         <div className="fn-mobile-dock">
-          <MobileGalleryNav gallery={!plantId} />
+          <MobileGalleryNav section={section} />
         </div>
       </div>
     </>

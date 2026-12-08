@@ -15,12 +15,12 @@ const origin = new URL(
 );
 if (
   origin.protocol !== "http:" ||
-  origin.port !== "23000" ||
+  !["23000", "23001", "23002"].includes(origin.port) ||
   !/^(127\.0\.0\.1|192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(
     origin.hostname,
   )
 )
-  throw Error("Use a local synthetic preview on port 23000.");
+  throw Error("Use a local synthetic preview on port 23000, 23001 or 23002.");
 const list = await fetch(new URL("/api/field-notes/plants", origin)).then((r) =>
   r.json(),
 );
@@ -148,24 +148,24 @@ async function test(mode, id, plant, width, height) {
   );
   assert.equal(
     await js(`(() => {
-      const sidebar = document.querySelector('.fn-sidebar button[aria-label="Frame mode"]');
+      const sidebar = document.querySelector('.fn-sidebar a[aria-label="Frame mode"]');
       const nav = document.querySelector('.fn-gallery-mobile');
       const mobile = ${mode === "phone"};
-      const b = mobile ? nav.querySelector('button[aria-label="Frame mode"]') : sidebar;
+      const region = mobile ? nav : sidebar.closest('nav[aria-label="Plant collection"]');
+      const b = region.querySelector('a[aria-label="Frame mode"]');
+      const reminders = region.querySelector('a[aria-label="Reminders"]');
       const hidden = mobile ? sidebar : nav;
       const r = b?.getBoundingClientRect();
-      const text = b?.querySelector('span')?.textContent ?? b?.textContent;
       const single = hidden.getClientRects().length === 0 &&
-        !document.querySelector('.fn-main button[aria-label="Frame mode"]') &&
-        (mobile ? nav.querySelectorAll('button')?.length === 2 :
-          sidebar.closest('nav[aria-label="Plant collection"]') !== null);
-      if (!single || !b?.disabled || text.trim() !== 'Frame mode' || r.width <= 0 ||
+        !document.querySelector('.fn-main [aria-label="Frame mode"]') &&
+        region.querySelectorAll('[aria-label="Frame mode"]').length === 1;
+      if (!single || b?.getAttribute("href") !== "/field-notes/frame" ||
+          reminders?.getAttribute("href") !== "/field-notes/reminders" ||
+          b.textContent.trim() !== 'Frame mode' || !r || r.width <= 0 ||
           r.height < 44 || r.left < 0 || r.right > innerWidth) return false;
-      if (!mobile) return document.getElementById(b.getAttribute('aria-describedby'))?.textContent.trim() === 'Not in this preview';
+      if (!mobile) return true;
       const gallery = nav.querySelector('a[aria-current="page"]');
-      const reminders = nav.querySelector('button[aria-label="Reminders"]');
-      return gallery?.textContent.trim() === 'Gallery' && reminders?.disabled &&
-        document.getElementById(b.getAttribute('aria-describedby'))?.textContent.trim() === 'Not in preview' &&
+      return gallery?.textContent.trim() === 'Gallery' && nav.children.length === 3 &&
         !document.querySelector('.fn-mobile-update') &&
         Math.abs(nav.closest('.fn-mobile-dock').getBoundingClientRect().bottom - innerHeight) <= 1;
     })()`),
@@ -276,7 +276,7 @@ async function test(mode, id, plant, width, height) {
     return [style.backgroundColor, style.color, getComputedStyle(tab.querySelector('svg') ?? tab).color];
   })()`);
   const selectedPalette = mode === "phone" ? await tabColors(".fn-gallery-mobile a") : null;
-  if (process.env.FIELD_NOTES_FOCUS_ONLY === "yes") {
+  if (process.env.FIELD_NOTES_FOCUS_ONLY === "yes" || process.env.FIELD_NOTES_SIDEBAR_ONLY === "yes") {
     const key = async (key, code) => {
       for (const type of ["rawKeyDown", "keyUp"])
         await c("Input.dispatchKeyEvent", {
@@ -298,18 +298,38 @@ async function test(mode, id, plant, width, height) {
         await key("Tab", 9);
       }
       assert.equal(await js("document.activeElement?.getAttribute('aria-label')"), "Hide sidebar");
-      assert.deepEqual(await js("(() => { const s=getComputedStyle(document.activeElement); return [s.outlineColor,s.outlineStyle,s.outlineWidth]; })()"), ["rgb(69, 105, 82)","solid","2px"]);
-      const toggleRect = await js(String.raw`JSON.stringify(document.querySelector('.fn-sidebar-toggle').getBoundingClientRect().toJSON())`);
+      assert.deepEqual(await js("(() => { const s=getComputedStyle(document.activeElement.querySelector('.fn-sidebar-handle')); return [s.outlineColor,s.outlineStyle,s.outlineWidth]; })()"), ["rgb(69, 105, 82)","solid","2px"]);
+      const handleOffset = await js(`(() => {
+        const heading = document.querySelector(".fn-sidebar-pane .fn-brand").getBoundingClientRect();
+        const row = document.querySelector(".fn-sidebar-pane .fn-all").getBoundingClientRect();
+        return (heading.bottom + row.top) / 2 - document.querySelector(".fn-sidebar").getBoundingClientRect().top;
+      })()`);
+      const checkTogglePlacement = async () => {
+        const [dx, dy, width, height, hit] = await js(`(() => {
+          const button = document.querySelector(".fn-sidebar-toggle");
+          const handle = button.querySelector(".fn-sidebar-handle").getBoundingClientRect();
+          const sidebar = document.querySelector(".fn-sidebar").getBoundingClientRect();
+          return [handle.x + handle.width / 2 - sidebar.right,
+            handle.y + handle.height / 2 - (sidebar.y + ${handleOffset}),
+            handle.width, handle.height,
+            button.contains(document.elementFromPoint(sidebar.right + 6, handle.y + handle.height / 2))];
+        })()`);
+        assert(Math.abs(dx) <= 1 && Math.abs(dy) <= 1, "Center the handle on the divider between the heading and the Plant gallery row");
+        assert.deepEqual([width, height, hit], [20, 36, true]);
+      };
+      await checkTogglePlacement();
       const galleryExpanded = await js("document.querySelector('.fn-grid').getBoundingClientRect().width");
       await activateToggle();
       await until("document.querySelector('.fn-sidebar-toggle')?.getAttribute('aria-expanded')==='false'");
       assert.equal(await js("document.activeElement?.getAttribute('aria-label')"), "Show sidebar");
-      assert.equal(await js("JSON.stringify(document.querySelector('.fn-sidebar-toggle').getBoundingClientRect().toJSON())"), toggleRect);
+      await checkTogglePlacement();
       assert.equal(await js("document.querySelector('#fn-sidebar-pane').getClientRects().length"), 0);
       assert.equal(await js("getComputedStyle(document.querySelector('.fn-sidebar')).position"), "sticky");
       assert.equal(await js("document.querySelector('.fn-sidebar').getBoundingClientRect().width"), 48);
       assert((await js("document.querySelector('.fn-grid').getBoundingClientRect().width")) > galleryExpanded + 160);
       assert.equal(await js("document.documentElement.scrollWidth <= innerWidth + 1"), true);
+      await key("Tab", 9);
+      assert.equal(await js("document.activeElement?.getAttribute('href')"), "/field-notes/add");
       await key("Tab", 9);
       assert.equal(await js("document.activeElement?.type"), "search");
       // Navigate without reopening: the layout provider must keep the rail collapsed.
@@ -321,6 +341,7 @@ async function test(mode, id, plant, width, height) {
       await activateToggle();
       await until("document.querySelector('.fn-sidebar-toggle')?.getAttribute('aria-expanded')==='true'");
       assert.equal(await js("document.activeElement?.getAttribute('aria-label')"), "Hide sidebar");
+      await checkTogglePlacement();
       assert.equal(await js("document.querySelector('.fn-sidebar-pane [aria-current=page]')?.getAttribute('href')"), "/field-notes/" + id);
       assert((await js("document.querySelector('.fn-detail-grid').getBoundingClientRect().width")) < journalCollapsed - 160);
       assert.equal(await js("document.documentElement.scrollWidth <= innerWidth + 1"), true);
@@ -331,6 +352,10 @@ async function test(mode, id, plant, width, height) {
     } else {
       assert.equal(await js("document.querySelector('.fn-sidebar-toggle').getClientRects().length"), 0);
       assert.equal(await js("document.querySelector('.fn-mobile-brand').getClientRects().length"), 1);
+    }
+    if (process.env.FIELD_NOTES_SIDEBAR_ONLY === "yes") {
+      await cmd("Target.closeTarget", { targetId });
+      return;
     }
     for (
       let tabs = 0;
@@ -428,6 +453,8 @@ async function test(mode, id, plant, width, height) {
       assert.deepEqual(await tabColors(".fn-mobile-update"), selectedPalette);
       await c("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: [] });
       await js("document.querySelector('.fn-gallery-mobile a').focus()");
+      await key("Tab", 9);
+      assert.equal(await js("document.activeElement.getAttribute('href')"), "/field-notes/reminders");
       await key("Tab", 9);
       assert.equal(await js("document.activeElement.className"), "fn-mobile-update");
       assert.deepEqual(await tabColors(".fn-mobile-update"), selectedPalette);
@@ -556,7 +583,7 @@ async function test(mode, id, plant, width, height) {
   await until(`!!document.querySelector('[aria-label="Undo watering"]')`);
   await js(`document.querySelector('[aria-label="Undo watering"]').click()`);
   await until(
-    `document.querySelector('.fn-water [role=status]')?.textContent==='Watering undone.'`,
+    `document.querySelector('.fn-water [role=status]')?.textContent==='Watered entry undone.'`,
   );
   async function sendNote(note) {
     await js(
