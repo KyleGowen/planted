@@ -340,8 +340,9 @@ async function test(mode, id, plant, width, height) {
       const dot = document.querySelector(".fn-care-cue-dot");
       const rect = dot?.getBoundingClientRect();
       return leaf?.getAttribute("aria-hidden") === "true" &&
-        dot?.getAttribute("aria-hidden") === "true" && rect.width === 6 &&
-        rect.right < leaf.getBoundingClientRect().left;
+        dot?.getAttribute("aria-hidden") === "true" && rect.width === 5 && rect.height === 5 &&
+        rect.right + 4 === leaf.getBoundingClientRect().left &&
+        rect.top + rect.height / 2 === leaf.getBoundingClientRect().top + 8;
     })()`), true);
     // Return to same plant with mocked response toggled; refetchOnMount exercises both states.
     await js(backToGallery);

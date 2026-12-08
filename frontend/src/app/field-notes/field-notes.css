@@ -346,10 +346,11 @@
 }
 .fn-care-cue-dot {
   position: absolute;
-  inset-inline-start: -10px;
-  inset-block-start: 5px;
-  inline-size: 6px;
-  block-size: 6px;
+  inset-inline-end: calc(100% + 4px);
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  inline-size: 5px;
+  block-size: 5px;
   border-radius: 50%;
   background: #718566;
 }
