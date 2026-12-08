@@ -126,7 +126,12 @@ async function run(mobile) {
   await until(`${visibleSrc}?.getAttribute('src') === '${fern.latestPhotoUrl}' && ${visibleSrc}?.naturalHeight === 800`);
   assert.equal(await js(`getComputedStyle(${visibleSrc}).objectFit`), "contain");
   assert.equal(requests.some((path) => path.startsWith(base + "/") || path.startsWith("/api/plants")), false);
-  await js(`${select("Exit frame mode")}.click()`);
+  if (mobile) await viewport(390, 844);
+  const back = select("Back to gallery");
+  assert.equal(await js(`${back}.textContent.trim()`), "Back");
+  assert.equal(await js(`${back}.getBoundingClientRect().height >= 44`), true);
+  assert.equal(await js(`${back}.getBoundingClientRect().left < 50`), true);
+  await js(`${back}.click()`);
   await until(`location.pathname === '/field-notes' && ${select("Open journal for Fixture fern")}`);
   if (mobile) await viewport(390, 844);
   await js(`${select("Open journal for Fixture fern")}.click()`);
@@ -152,7 +157,7 @@ async function run(mobile) {
   await js(`${select("Close photo viewer")}.click()`);
   await until(`!document.querySelector('dialog[open]') && document.activeElement === ${hero}`);
   assert.equal(requests.filter((path) => path.startsWith(base + "/")).every((path) => path === base + "/1"), true);
-  console.log(`${mobile ? "Phone emulation with rotation/swipe" : "Desktop"}: gallery launch, full-bleed/matte, ten-minute slide, next/wrap, list-only data, dedicated album and focus restore PASS`);
+  console.log(`${mobile ? "Phone emulation with rotation/swipe" : "Desktop"}: gallery launch, full-bleed/matte, ten-minute slide, next/wrap, Back to gallery, list-only data, dedicated album and focus restore PASS`);
   await command("Target.closeTarget", { targetId });
   handlers.delete(sessionId);
 }

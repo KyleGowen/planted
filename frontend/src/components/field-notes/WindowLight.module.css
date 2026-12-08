@@ -64,7 +64,19 @@
   cursor: pointer;
 }
 .control:is(:hover, :focus-visible) { background: rgb(17 24 16 / 72%); }
-.exit { inset-block-start: max(clamp(14px, 2.4vw, 36px), env(safe-area-inset-top)); }
+.exit {
+  inset-block-start: max(clamp(14px, 2.4vw, 36px), env(safe-area-inset-top));
+  inset-inline-start: max(clamp(14px, 2.4vw, 36px), env(safe-area-inset-left));
+  inset-inline-end: auto;
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  inline-size: auto;
+  padding-inline: 13px 15px;
+  border-radius: 999px;
+  font-size: 14px;
+  text-decoration: none;
+}
 .next { inset-block-start: 50%; transform: translateY(-50%); }
 .message { padding: 24px; text-align: center; }
 .retry {

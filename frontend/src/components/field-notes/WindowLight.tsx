@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, X } from "lucide-react";
+import { ArrowLeft, ArrowRight } from "lucide-react";
 import { useCallback, useEffect, useState, type SyntheticEvent } from "react";
 import { call, endpoint, type Specimen } from "@/lib/fieldNotes";
 import { advanceFrame, frameSlides, FRAME_DURATION_MS, photoDate } from "./photoDecks";
@@ -129,8 +129,9 @@ export function WindowLight() {
           )}
         </div>
       )}
-      <Link href="/field-notes" replace className={`${styles.control} ${styles.exit}`} aria-label="Exit frame mode" title="Exit frame mode">
-        <X size={20} strokeWidth={1.7} aria-hidden="true" />
+      <Link href="/field-notes" replace className={`${styles.control} ${styles.exit}`} aria-label="Back to gallery">
+        <ArrowLeft size={19} strokeWidth={1.7} aria-hidden="true" />
+        <span>Back</span>
       </Link>
       {count > 1 && (
         <button className={`${styles.control} ${styles.next}`} type="button" aria-label="Next plant" title="Next plant" onClick={next}>
