@@ -6,7 +6,10 @@ const FOLIAGE_MARGIN = 0.07;
 const clamp = (value: number) => Math.max(0, Math.min(1, value));
 
 type Span = readonly [start: number, end: number];
-type FoliageEnvelope = Readonly<{ x: Span; y: Span }>;
+type FoliageEnvelope = Readonly<{
+  x: Span; y: Span;
+  columns: Float64Array; rows: Float64Array;
+}>;
 export type FrameSaliency = Readonly<{ columns: Float64Array; rows: Float64Array; foliage?: FoliageEnvelope }>;
 export type FramePhotoLayout = Readonly<{ width: number; height: number; objectPosition: string }>;
 
@@ -110,6 +113,7 @@ export function analyzeFrameThumbnail(
 
 function foliageEnvelope(mask: Uint8Array, width: number, height: number): FoliageEnvelope | undefined {
   let minX = width, minY = height, maxX = -1, maxY = -1, coherent = 0;
+  const columns = new Float64Array(width), rows = new Float64Array(height);
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     const n = y * width + x;
     if (!mask[n]) continue;
@@ -122,6 +126,9 @@ function foliageEnvelope(mask: Uint8Array, width: number, height: number): Folia
     }
     if (neighbors < 1) continue;
     if (neighbors >= 3) coherent++;
+    const weight = neighbors >= 3 ? 1 : 0.45;
+    columns[x] += weight;
+    rows[y] += weight;
     minX = Math.min(minX, x); maxX = Math.max(maxX, x);
     minY = Math.min(minY, y); maxY = Math.max(maxY, y);
   }
@@ -129,6 +136,7 @@ function foliageEnvelope(mask: Uint8Array, width: number, height: number): Folia
       coherent > width * height * 0.68 ||
       maxX - minX + 1 < width * 0.085 || maxY - minY + 1 < height * 0.085) return undefined;
   return {
+    columns: columns.map(Math.sqrt), rows: rows.map(Math.sqrt),
     x: [clamp(minX / width - FOLIAGE_MARGIN), clamp((maxX + 1) / width + FOLIAGE_MARGIN)],
     y: [clamp(minY / height - FOLIAGE_MARGIN), clamp((maxY + 1) / height + FOLIAGE_MARGIN)],
   };
@@ -187,14 +195,50 @@ export function frameCropPosition(
 const cssPosition = ({ x, y }: { x: number; y: number }) =>
   `${Math.round(x * 1000) / 10}% ${Math.round(y * 1000) / 10}%`;
 
+/** Split wide frames by the two natural ratios so a skinny portrait doesn't have
+ *  to stretch to half the screen, but keep the seam near the middle. */
+export function pairedColumnShare(left: number, right: number): number {
+  if (![left, right].every(value => value > 0 && Number.isFinite(value))) return 0.5;
+  return Math.min(0.58, Math.max(0.42, left / (left + right)));
+}
+
+function foliageCoverPosition(
+  saliency: FrameSaliency | null, sourceWidth: number, sourceHeight: number,
+  viewportWidth: number, viewportHeight: number,
+) {
+  if (!saliency?.foliage) {
+    return frameCropPosition(saliency, sourceWidth, sourceHeight, viewportWidth, viewportHeight);
+  }
+  const source = sourceWidth / sourceHeight, viewport = viewportWidth / viewportHeight;
+  const trimWidth = viewport < source;
+  const visible = Math.min(viewport / source, source / viewport);
+  const overflow = 1 - visible;
+  if (overflow < 0.001) return { x: 0.5, y: 0.5 };
+  const foliage = saliency.foliage;
+  const [first, last] = trimWidth ? foliage.x : foliage.y;
+  const weights = trimWidth ? foliage.columns : foliage.rows;
+  const preferred = cropAxis(weights, visible) * overflow;
+  // If the foliage plus its margin fits, don't cut any of it. Otherwise the
+  // best-scoring window preserves the most leafy area (not a prominent pot).
+  const start = last - first <= visible
+    ? Math.min(Math.min(overflow, first), Math.max(Math.max(0, last - visible), preferred))
+    : preferred;
+  return trimWidth ? { x: start / overflow, y: 0.5 } : { x: 0.5, y: start / overflow };
+}
+
 /** Choose a foreground aperture. Unlike full bleed, this can keep the entire photo in view. */
 export function calculateFramePhotoLayout(
   saliency: FrameSaliency | null, sourceWidth: number, sourceHeight: number,
-  viewportWidth: number, viewportHeight: number,
+  viewportWidth: number, viewportHeight: number, fill = false,
 ): FramePhotoLayout {
   if (![sourceWidth, sourceHeight, viewportWidth, viewportHeight].every((n) => n > 0 && Number.isFinite(n))) {
     return { width: 0, height: 0, objectPosition: CENTER };
   }
+  if (fill) return {
+    width: viewportWidth,
+    height: viewportHeight,
+    objectPosition: cssPosition(foliageCoverPosition(saliency, sourceWidth, sourceHeight, viewportWidth, viewportHeight)),
+  };
   const containScale = Math.min(viewportWidth / sourceWidth, viewportHeight / sourceHeight);
   const width = Math.min(viewportWidth, sourceWidth * containScale);
   const height = Math.min(viewportHeight, sourceHeight * containScale);
@@ -253,8 +297,8 @@ function inspectPhoto(image: HTMLImageElement): FrameSaliency | null {
 }
 
 /** On load or resize, apply these CSS px width/height and objectPosition to a centered object-fit:cover image. */
-export function getFramePhotoLayout(image: HTMLImageElement, viewportWidth: number, viewportHeight: number): FramePhotoLayout {
-  return calculateFramePhotoLayout(inspectPhoto(image), image.naturalWidth, image.naturalHeight, viewportWidth, viewportHeight);
+export function getFramePhotoLayout(image: HTMLImageElement, viewportWidth: number, viewportHeight: number, fill = false): FramePhotoLayout {
+  return calculateFramePhotoLayout(inspectPhoto(image), image.naturalWidth, image.naturalHeight, viewportWidth, viewportHeight, fill);
 }
 
 /** Position for the old full-cover behavior; use getFramePhotoLayout for Window Light. */

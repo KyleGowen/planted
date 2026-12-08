@@ -107,14 +107,11 @@
 .singlePhoto, .photoPair { position: absolute; inset: 0; }
 .photoPair {
   display: grid;
-  grid-template-columns:
-    minmax(0, min(calc(50% - 3px), calc(100dvh * var(--first-ratio))))
-    minmax(0, min(calc(50% - 3px), calc(100dvh * var(--second-ratio))));
-  justify-content: center;
-  gap: 6px;
-  background: #161d16;
+  grid-template-columns: minmax(0, var(--first-column, 50%)) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
 }
-.photoPair .slide { position: relative; min-inline-size: 0; overflow: hidden; }
+.photoPair .slide { position: relative; min-inline-size: 0; min-block-size: 0; overflow: hidden; }
+.photoPair .image { position: absolute; inset: 0; }
 .photoPair .caption {
   inset-inline-start: clamp(13px, 2vw, 28px);
   inset-block-end: clamp(18px, 4vh, 44px);

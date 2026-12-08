@@ -117,7 +117,13 @@ async function run(mobile, pairing = false) {
     const srcAt = index => `${photos}?.[${index}]?.getAttribute('src')`;
     await until(`${photos}?.length === 2 && ${srcAt(0)} === '${fern.latestPhotoUrl}' && ${srcAt(1)} === '${companion.latestPhotoUrl}'`);
     assert.equal(await js(`${frame}.querySelectorAll('img').length`), 2, "paired layout doesn't use a blurred backdrop");
-    assert.ok(await js(`${photos}[1].getBoundingClientRect().left > ${photos}[0].getBoundingClientRect().right`));
+    await until(`[...${photos}].every(i => i.naturalHeight > 0 && i.style.objectPosition)`);
+    assert.ok(await js(`(() => {
+      const [a, b] = [...${photos}].map(i => i.getBoundingClientRect());
+      return Math.abs(a.left) < 1 && Math.abs(b.right - innerWidth) < 1 &&
+        Math.abs(a.right - b.left) < 1 && [a, b].every(r => r.top === 0 && r.height === innerHeight);
+    })()`), "both portraits fill the viewport edge to edge without buffers");
+    assert.ok(await js(`parseFloat(${photos}[0].style.objectPosition.split(" ")[1]) < 10`), "the crop favors the leaves at the top");
     await until("window.__plantedFrameTimers.size === 1");
     await js("window.__plantedFrameTimers.values().next().value()");
     await until(`${photos}?.length === 1 && ${srcAt(0)} === '${cactus.latestPhotoUrl}'`);

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   analyzeFrameThumbnail, calculateFramePhotoLayout, frameCropPosition,
-  getFrameObjectPosition, getFramePhotoLayout, type FramePhotoLayout,
+  getFrameObjectPosition, getFramePhotoLayout, pairedColumnShare, type FramePhotoLayout,
 } from "./frameCrop";
 
 function thumbnail(width: number, height: number, colorAt: (x: number, y: number) => number[]) {
@@ -128,6 +128,12 @@ describe("conservative foliage-first frame photography", () => {
     const [top, bottom] = visibleSpan(aperture, 900, 1600, "y");
     expect(top).toBe(0);
     expect(bottom).toBeGreaterThanOrEqual(0.859);
+    const cover = calculateFramePhotoLayout(saliency, 900, 1600, 1600, 900, true);
+    expect([cover.width, cover.height]).toEqual([1600, 900]);
+    const [coverTop, coverBottom] = visibleSpan(cover, 900, 1600, "y");
+    expect(coverTop).toBe(0);
+    expect(coverBottom).toBeGreaterThan(0.20); // Include the leaves, despite the dark pot.
+
   });
 
   it("keeps the whole original when leaves extend to both edges", () => {
@@ -168,4 +174,10 @@ describe("conservative foliage-first frame photography", () => {
     expect(rotate.height).toBeGreaterThan(253);
     expect(getImageData).toHaveBeenCalledTimes(1);
   });
+});
+
+it("lets portraits of different widths share the full frame without an extreme split", () => {
+  expect(pairedColumnShare(0.75, 0.75)).toBe(0.5);
+  expect(pairedColumnShare(0.63, 0.77)).toBeCloseTo(0.45);
+  expect(pairedColumnShare(0.40, 0.95)).toBe(0.42);
 });

@@ -7,7 +7,7 @@ import { ArrowLeft, ArrowRight, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { call, endpoint, type Specimen } from "@/lib/fieldNotes";
 import { advanceFrame, frameSlides, FRAME_DURATION_MS, photoDate } from "./photoDecks";
-import { getFramePhotoLayout } from "./frameCrop";
+import { getFramePhotoLayout, pairedColumnShare } from "./frameCrop";
 import styles from "./WindowLight.module.css";
 
 function useScreenWakeLock(active: boolean) {
@@ -68,10 +68,10 @@ function FramePhoto({ src, onError, onDimensions, paired }: {
     if (!viewport) return;
     const { width, height } = viewport.getBoundingClientRect();
     if (width > 0 && height > 0) {
-      const result = getFramePhotoLayout(image, width, height);
+      const result = getFramePhotoLayout(image, width, height, paired);
       setLayout({ ...result, inset: result.width + 1 < width || result.height + 1 < height });
     }
-  }, []);
+  }, [paired]);
   useEffect(() => {
     const viewport = stage.current;
     if (!viewport) return;
@@ -95,7 +95,9 @@ function FramePhoto({ src, onError, onDimensions, paired }: {
       {/* The journal and original photo are not changed. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img ref={photo} className={styles.image}
-        style={layout ? { width: layout.width, height: layout.height, objectPosition: layout.objectPosition, objectFit: "cover" } : undefined}
+        style={paired
+          ? { objectFit: "cover", objectPosition: layout?.objectPosition }
+          : layout ? { width: layout.width, height: layout.height, objectPosition: layout.objectPosition, objectFit: "cover" } : undefined}
         src={src} alt="" fetchPriority="high" onLoad={event => {
           const { naturalWidth, naturalHeight } = event.currentTarget;
           onDimensions(src, naturalWidth / naturalHeight);
@@ -182,7 +184,7 @@ export function WindowLight() {
     <main id="journal-content" className={styles.frame} aria-label="Window Light frame mode">
       {visible.length ? (
         <div className={paired ? styles.photoPair : styles.singlePhoto}
-          style={paired ? { "--first-ratio": ratios.get(first.src), "--second-ratio": ratios.get(second.src) } as CSSProperties : undefined}>
+          style={paired ? { "--first-column": `${100 * pairedColumnShare(ratios.get(first.src) ?? 0, ratios.get(second.src) ?? 0)}%` } as CSSProperties : undefined}>
           {visible.map(current => (
             <figure className={styles.slide} key={current.id + ":" + current.src}>
               <FramePhoto src={current.src} paired={paired} onDimensions={setRatio}
