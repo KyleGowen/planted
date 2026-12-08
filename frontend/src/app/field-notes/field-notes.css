@@ -241,9 +241,7 @@
   margin: 15px 0;
 }
 .fn-journal-arrow {
-  background: var(--tab-selected-bg);
-  color: var(--tab-selected-ink);
-  border-radius: 5px;
+  color: #53705a;
 }
 .fn-chip,
 .fn-primary {
