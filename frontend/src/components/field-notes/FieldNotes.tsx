@@ -8,6 +8,7 @@ import {
   BookOpen,
   CalendarDays,
   Camera,
+  ChevronDown,
   Droplet,
   ImageIcon,
   Leaf,
@@ -166,16 +167,20 @@ function Gallery({ plants }: { plants: Specimen[] }) {
             onChange={(e) => setQuery(e.target.value)}
           />
         </label>
-        <select
-          aria-label="Filter by room"
-          value={room}
-          onChange={(e) => setRoom(e.target.value)}
-        >
-          <option value="">All rooms</option>
-          {rooms.map((r) => (
-            <option key={r}>{r}</option>
-          ))}
-        </select>
+        <div className="fn-room-control">
+          <span className="fn-room-size" aria-hidden="true">{room || "All rooms"}</span>
+          <select
+            aria-label="Filter by room"
+            value={room}
+            onChange={(e) => setRoom(e.target.value)}
+          >
+            <option value="">All rooms</option>
+            {rooms.map((r) => (
+              <option key={r}>{r}</option>
+            ))}
+          </select>
+          <ChevronDown className="fn-room-chevron" size={15} aria-hidden="true" />
+        </div>
       </div>
       <div className="fn-rule">
         <span>

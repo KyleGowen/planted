@@ -190,6 +190,29 @@ async function test(mode, id, plant, width, height) {
       !link.contains(arrow.closest(".fn-card").querySelector(".fn-water button"));
   })()`), true);
   console.log(`${mode} ${width}×${height}: original journal ink, no badge, existing link PASS`);
+  assert.equal(await js(`(() => {
+    const root = document.querySelector(".fn-room-control");
+    const select = root.querySelector("select");
+    const mark = root.querySelector(".fn-room-chevron");
+    if (${mode === "phone"}) {
+      return getComputedStyle(root).display === "contents" && getComputedStyle(select).appearance === "auto" &&
+        mark.getClientRects().length === 0;
+    }
+    const s = select.getBoundingClientRect();
+    const m = mark.getBoundingClientRect();
+    const style = getComputedStyle(select);
+    const size = root.querySelector(".fn-room-size");
+    const original = size.textContent;
+    size.textContent = "An Extra Long Room Name for Checking Narrow Select Layout";
+    const long = select.getBoundingClientRect();
+    size.textContent = original;
+    return s.right - m.right >= 11 && s.right - m.right <= 13 && style.appearance === "none" &&
+      parseInt(style.paddingInlineEnd, 10) > s.right - m.left &&
+      style.textOverflow === "ellipsis" && long.width >= s.width && long.width <= 220 &&
+      document.elementFromPoint(m.x + m.width / 2, m.y + m.height / 2) === select &&
+      mark.getAttribute("aria-hidden") === "true";
+  })()`), true);
+  console.log(`${mode} ${width}×${height}: Room chevron placement, native input and long-label cap PASS`);
   await shot("gallery");
   if (process.env.FIELD_NOTES_DISMISS_ONLY === "yes") {
     // Only dismiss a fresh synthetic job opened by this test, never a pre-existing demo draft.

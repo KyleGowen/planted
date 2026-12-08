@@ -180,6 +180,60 @@
 .fn-tools select {
   max-width: 220px;
 }
+.fn-room-control {
+  display: contents;
+}
+.fn-room-size,
+.fn-room-chevron {
+  display: none;
+}
+@media (min-width: 701px) {
+  .fn-room-control {
+    position: relative;
+    display: inline-grid;
+    align-self: start;
+    inline-size: max-content;
+    max-inline-size: min(220px, 100%);
+    min-inline-size: 0;
+    min-block-size: 44px;
+  }
+  .fn-room-size {
+    display: block;
+    visibility: hidden;
+    min-inline-size: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    font-size: 14px;
+    padding: 8px 33px 8px 13px;
+    border: 1px solid transparent;
+  }
+  .fn-room-control select {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    appearance: none;
+    padding-inline-end: 33px;
+    text-overflow: ellipsis;
+  }
+  .fn-room-chevron {
+    display: block;
+    position: absolute;
+    inset-inline-end: 12px;
+    inset-block-start: 50%;
+    transform: translateY(-50%);
+    pointer-events: none;
+    color: var(--muted);
+  }
+}
+@media (min-width: 701px) and (forced-colors: active) {
+  .fn-room-control select {
+    appearance: auto;
+  }
+  .fn-room-chevron {
+    display: none;
+  }
+}
 .fn-rule {
   border-top: 1px solid var(--rule);
   margin: 24px 0 16px;
