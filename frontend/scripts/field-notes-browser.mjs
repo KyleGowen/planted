@@ -177,6 +177,8 @@ async function test(mode, id, plant, width, height) {
   }
   console.log(`${mode} ${width}×${height}: desktop left rail or phone bottom navigation placement, no duplicate PASS`);
   await shot("gallery");
+  const tabSlots = () => js(`Array.from(document.querySelector('.fn-gallery-mobile').children).map((e) => {const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height];})`);
+  const gallerySlots = mode === "phone" ? await tabSlots() : null;
   if (process.env.FIELD_NOTES_FOCUS_ONLY === "yes") {
     const key = async (key, code) => {
       for (const type of ["rawKeyDown", "keyUp"])
@@ -225,10 +227,13 @@ async function test(mode, id, plant, width, height) {
         const action = document.querySelector('.fn-mobile-update');
         const nav = document.querySelector('.fn-gallery-mobile');
         const a = action?.getBoundingClientRect();
-        const n = nav.getBoundingClientRect();
-        return !!a && a.height >= 44 && a.bottom <= n.top && Math.abs(a.width - n.width) < 1 &&
+        return !!a && a.height >= 44 && nav.children.length === 3 && nav.children[2] === action &&
+          nav.children[0].textContent.trim() === 'Gallery' &&
+          nav.children[1].getAttribute('aria-label') === 'Reminders' &&
+          !nav.querySelector('[aria-label="Frame mode"]') &&
           document.querySelector('.fn-detail-nav').getClientRects().length === 0;
       })()`);
+      assert.deepEqual(await tabSlots(), gallerySlots);
       await js("window.scrollTo(0, document.body.scrollHeight)");
       await until("document.querySelector('.fn-journal').getBoundingClientRect().bottom < document.querySelector('.fn-mobile-dock').getBoundingClientRect().top");
       const [x, y] = await js(`(() => {const r=document.querySelector('.fn-mobile-update').getBoundingClientRect();return [Math.round(r.x+r.width/2),Math.round(r.y+r.height/2)];})()`);
@@ -238,8 +243,9 @@ async function test(mode, id, plant, width, height) {
       await js("document.activeElement.blur()");
       await until("getComputedStyle(document.querySelector('.fn-mobile-dock')).visibility==='visible'");
       await js("document.querySelector('.fn-gallery-mobile a').click()");
-      await until("document.querySelector('.fn-gallery-mobile a')?.getAttribute('aria-current') === 'page' && document.querySelector('h1')?.textContent === 'Plant gallery' && !document.querySelector('.fn-mobile-update')");
-      console.log(`${width}×${height}: contextual dock, real tap focus, no overlap and navigation PASS`);
+      await until("document.querySelector('.fn-gallery-mobile a')?.getAttribute('aria-current') === 'page' && document.querySelector('h1')?.textContent === 'Plant gallery' && !document.querySelector('.fn-mobile-update') && !!document.querySelector('.fn-gallery-mobile [aria-label=\"Frame mode\"]')");
+      assert.deepEqual(await tabSlots(), gallerySlots);
+      console.log(`${width}×${height}: one row, unchanged tab positions, contextual third slot, tap focus and no overlap PASS`);
     } else {
       assert.equal(await js("document.querySelector('.fn-mobile-dock').getClientRects().length"), 0);
       assert.equal(await js("document.querySelector('.fn-detail-nav > .fn-back').getClientRects().length"), 1);

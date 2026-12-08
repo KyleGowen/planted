@@ -503,16 +503,33 @@ function MobileGalleryNav({ gallery }: { gallery: boolean }) {
         <span>Reminders</span>
         <small id="fn-mobile-reminders-hint">Not in preview</small>
       </button>
-      <button
-        type="button"
-        disabled
-        aria-label="Frame mode"
-        aria-describedby="fn-mobile-frame-hint"
-      >
-        <ImageIcon aria-hidden="true" size={19} />
-        <span>Frame mode</span>
-        <small id="fn-mobile-frame-hint">Not in preview</small>
-      </button>
+      {gallery ? (
+        <button
+          type="button"
+          disabled
+          aria-label="Frame mode"
+          aria-describedby="fn-mobile-frame-hint"
+        >
+          <ImageIcon aria-hidden="true" size={19} />
+          <span>Frame mode</span>
+          <small id="fn-mobile-frame-hint">Not in preview</small>
+        </button>
+      ) : (
+        <button
+          type="button"
+          className="fn-primary fn-mobile-update"
+          aria-controls="fn-note"
+          onClick={() => {
+            const note = document.getElementById("fn-note");
+            // Focus during the tap, not in a timer, so phones can open the keyboard.
+            note?.focus({ preventScroll: true });
+            note?.scrollIntoView({ block: "start" });
+          }}
+        >
+          <Plus aria-hidden="true" size={18} />
+          Add update
+        </button>
+      )}
     </nav>
   );
 }
@@ -586,22 +603,6 @@ export function FieldNotes({ plantId }: { plantId?: number }) {
           )}
         </main>
         <div className="fn-mobile-dock">
-          {plantId !== undefined && (
-            <button
-              type="button"
-              className="fn-primary fn-mobile-update"
-              aria-controls="fn-note"
-              onClick={() => {
-                const note = document.getElementById("fn-note");
-                // Focus during the tap, not in a timer, so phones can open the keyboard.
-                note?.focus({ preventScroll: true });
-                note?.scrollIntoView({ block: "start" });
-              }}
-            >
-              <Plus aria-hidden="true" size={18} />
-              Add update
-            </button>
-          )}
           <MobileGalleryNav gallery={!plantId} />
         </div>
       </div>
