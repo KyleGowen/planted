@@ -207,7 +207,9 @@ async function test(mode, id, plant, width, height) {
       const row = document.querySelector(${JSON.stringify(row)});
       const x = row.querySelector('button[aria-label="Dismiss failed update"]');
       const r = x.getBoundingClientRect();
-      return r.width >= 44 && r.height >= 44 && Math.abs(row.getBoundingClientRect().right-r.right) < 22 &&
+      const card = row.getBoundingClientRect();
+      return r.width >= 44 && r.height >= 44 && Math.abs(card.right-r.right) < 22 &&
+        Math.abs(card.top + card.height / 2 - r.top - r.height / 2) <= 1 &&
         ![...document.querySelectorAll(".fn-job")].filter(job=>job.innerText.includes("Update pending")).some(job=>job.querySelector(".fn-dismiss-job"));
     })()`), true);
     await js(`(() => {
