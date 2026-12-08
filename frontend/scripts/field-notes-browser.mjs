@@ -146,6 +146,51 @@ async function test(mode, id, plant, width, height) {
     true,
   );
   await shot("gallery");
+  if (process.env.FIELD_NOTES_FOCUS_ONLY === "yes") {
+    const key = async (key, code) => {
+      for (const type of ["rawKeyDown", "keyUp"])
+        await c("Input.dispatchKeyEvent", {
+          type,
+          key,
+          code: key,
+          windowsVirtualKeyCode: code,
+          nativeVirtualKeyCode: code,
+        });
+    };
+    for (
+      let tabs = 0;
+      tabs < 9 && !(await js("document.activeElement?.type==='search'"));
+      tabs++
+    ) await key("Tab", 9);
+    assert.equal(await js("document.activeElement?.type"), "search");
+    const styles = (element) =>
+      js(`(() => {const s=getComputedStyle(${element});return [s.outlineColor,s.outlineStyle,s.outlineWidth,s.backgroundColor];})()`);
+    const active = ["rgb(69, 105, 82)", "solid", "2px", "rgb(238, 243, 233)"];
+    assert.deepEqual(await styles("document.querySelector('.fn-search')"), active);
+    assert.equal((await styles("document.activeElement"))[1], "none");
+    await c("Input.insertText", { text: "Pothos" });
+    await until("document.querySelector('.fn-grid').innerText.includes('Kitchen pothos') && !document.querySelector('.fn-grid').innerText.includes('Window fern')");
+    await key("Backspace", 8);
+    for (let i = 0; i < 5; i++) await key("Backspace", 8);
+    await until("document.querySelector('.fn-grid').innerText.includes('Window fern')");
+    await key("Tab", 9);
+    assert.equal(await js("document.activeElement?.tagName"), "SELECT");
+    assert.deepEqual(await styles("document.activeElement"), active);
+    assert.notDeepEqual(await styles("document.querySelector('.fn-search')"), active);
+    // The native dropdown popup is platform-owned and cannot be depended on in headless mode.
+    // Keep the keyboard focus above; exercise the same change event a room selection emits.
+    await js(`(() => {
+      const select = document.activeElement;
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(select, "East window");
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+    await until(
+      "document.activeElement.value === 'East window' && document.querySelector('.fn-grid').innerText.includes('Window fern') && !document.querySelector('.fn-grid').innerText.includes('Kitchen pothos')",
+    );
+    await cmd("Target.closeTarget", { targetId });
+    console.log(`${mode} ${width}×${height}: keyboard focus, sage ring, search and room filter PASS`);
+    return;
+  }
   await js(
     `document.querySelector('[aria-label="Open journal for ${plant}"]').click()`,
   );

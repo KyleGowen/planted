@@ -126,6 +126,8 @@
   margin: 12px 0;
 }
 .fn-tools {
+  --control-focus: #456952;
+  --control-focus-wash: #eef3e9;
   display: flex;
   gap: 10px;
   flex-wrap: wrap;
@@ -147,10 +149,16 @@
 .fn-search input {
   width: 100%;
   min-width: 0;
-  outline: 0;
 }
-.fn-search:focus-within {
-  outline: 2px solid #867544;
+/* The search container, not the text field, carries the indicator. */
+.fn-search input:focus {
+  outline: none;
+}
+.fn-search:focus-within,
+.fn-tools select:focus {
+  background-color: var(--control-focus-wash);
+  outline: 2px solid var(--control-focus);
+  outline-offset: 2px;
 }
 .fn-tools select {
   max-width: 220px;
