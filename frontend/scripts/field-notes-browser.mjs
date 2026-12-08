@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 
 if (process.env.PLANTED_E2E_CONFIRM_SYNTHETIC !== "yes")
   throw Error(
@@ -190,6 +191,58 @@ async function test(mode, id, plant, width, height) {
   })()`), true);
   console.log(`${mode} ${width}×${height}: original journal ink, no badge, existing link PASS`);
   await shot("gallery");
+  if (process.env.FIELD_NOTES_DISMISS_ONLY === "yes") {
+    // Only dismiss a fresh synthetic job opened by this test, never a pre-existing demo draft.
+    const requestId = randomUUID();
+    const base = new URL("/api/field-notes/plants/" + id, origin);
+    const body = new FormData();
+    body.append("requestId", requestId);
+    body.append("note", "[fixture:offline]");
+    const response = await fetch(base + "/updates", { method: "POST", body });
+    assert.equal(response.status, 202);
+    const row = `.fn-job[data-job-id="${requestId}"]`;
+    await js(`document.querySelector('[aria-label="Open journal for ${plant}"]').click()`);
+    await until(`document.querySelector(${JSON.stringify(row)})?.innerText.includes("Update not saved")`, 25000);
+    assert.equal(await js(`(() => {
+      const row = document.querySelector(${JSON.stringify(row)});
+      const x = row.querySelector('button[aria-label="Dismiss failed update"]');
+      const r = x.getBoundingClientRect();
+      return r.width >= 44 && r.height >= 44 && Math.abs(row.getBoundingClientRect().right-r.right) < 22 &&
+        ![...document.querySelectorAll(".fn-job")].filter(job=>job.innerText.includes("Update pending")).some(job=>job.querySelector(".fn-dismiss-job"));
+    })()`), true);
+    await js(`(() => {
+      const realFetch = window.fetch;
+      window.fixtureDismissCalls = 0;
+      window.fetch = async (url, options) => {
+        if (typeof url === "string" && url.endsWith("/${requestId}")) {
+          window.fixtureDismissCalls++;
+          if (window.fixtureDismissCalls === 1) {
+            await new Promise(r=>setTimeout(r,250));
+            return new Response(null,{status:503});
+          }
+          await new Promise(r=>setTimeout(r,250));
+        }
+        return realFetch(url,options);
+      }
+    })()`);
+    const choose = `document.querySelector(${JSON.stringify(row)}).querySelector(".fn-dismiss-job").click()`;
+    await js(choose);
+    await until(`[...document.querySelector(${JSON.stringify(row)}).querySelectorAll("button")].every(b=>b.disabled)`);
+    await until("document.querySelector('.fn-journal [role=alert]')?.textContent.includes('Could not dismiss')");
+    assert.equal(await js(`document.querySelector(${JSON.stringify(row)}).querySelector(".fn-dismiss-job").disabled`), false);
+    await js(choose);
+    await until(`!document.querySelector(${JSON.stringify(row)})`);
+    assert.equal(await js("window.fixtureDismissCalls"), 2);
+    await c("Page.reload");
+    await until("!!document.querySelector('.fn-journal') && document.querySelector('h1')?.textContent !== 'Plant gallery'");
+    assert.equal(await js(`!!document.querySelector(${JSON.stringify(row)})`), false);
+    const journal = await fetch(base).then(r=>r.json());
+    assert(!journal.updates.some(item=>item.id===requestId));
+    assert(!journal.history.some(item=>item.note==="[fixture:offline]"));
+    await cmd("Target.closeTarget", { targetId });
+    console.log(`${mode} ${width}×${height}: failed draft, accessible X, request-error recovery and no resurrection after real API dismissal PASS`);
+    return;
+  }
   const tabSlots = () => js(`Array.from(document.querySelector('.fn-gallery-mobile').children).map((e) => {const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height];})`);
   const gallerySlots = mode === "phone" ? await tabSlots() : null;
   const tabColors = (selector) => js(`(() => {
@@ -439,12 +492,12 @@ async function test(mode, id, plant, width, height) {
     );
   if (mode === "desktop") {
     const prior = await js(
-      "document.querySelectorAll('.fn-job button').length",
+      "document.querySelectorAll('.fn-job[data-job-id] .fn-chip').length",
     );
     const failed = "[fixture:offline]";
     await sendNote(failed);
     await until(
-      `document.querySelectorAll('.fn-job button').length > ${prior}`,
+      `document.querySelectorAll('.fn-job[data-job-id] .fn-chip').length > ${prior}`,
       30000,
     );
     const before = await fetch(
@@ -476,7 +529,7 @@ async function test(mode, id, plant, width, height) {
 try {
   await test("desktop", 1, "Window fern", 1440, 900);
   await test("phone", 2, "Kitchen pothos", 390, 844);
-  if (process.env.FIELD_NOTES_FOCUS_ONLY === "yes")
+  if (process.env.FIELD_NOTES_FOCUS_ONLY === "yes" || process.env.FIELD_NOTES_DISMISS_ONLY === "yes")
     await test("phone", 2, "Kitchen pothos", 320, 640);
 } finally {
   clearTimeout(timer);

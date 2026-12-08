@@ -14,6 +14,7 @@ import {
   NotebookPen,
   Search,
   Sprout,
+  X,
 } from "lucide-react";
 import {
   call,
@@ -397,8 +398,9 @@ function Detail({ id }: { id: number }) {
         : false,
     refetchOnMount: "always",
   });
-  const [retrying, setRetrying] = useState(""),
+  const [jobAction, setJobAction] = useState<{ id: string; action: "retry" | "dismiss" } | null>(null),
     [error, setError] = useState("");
+  const jobLock = useRef(false);
   const data = q.data;
   const photoUrl = data?.photoUrl;
   useEffect(() => {
@@ -416,18 +418,29 @@ function Detail({ id }: { id: number }) {
       </div>
     );
   const jobs = data.updates.filter((j) => j.status !== "SAVED");
-  async function retry(j: Job) {
-    setRetrying(j.id);
+  async function actOnJob(j: Job, action: "retry" | "dismiss") {
+    if (jobLock.current || j.status !== "FAILED") return;
+    jobLock.current = true;
+    setJobAction({ id: j.id, action });
     setError("");
+    const jobPath = endpoint(id) + "/updates/" + j.id;
     try {
-      await call(endpoint(id) + "/updates/" + j.id + "/retry", {
-        method: "POST",
+      await call(action === "retry" ? jobPath + "/retry" : jobPath, {
+        method: action === "retry" ? "POST" : "DELETE",
       });
-      await qc.invalidateQueries({ queryKey: detailKey(id) });
+      if (action === "dismiss") {
+        await qc.cancelQueries({ queryKey: detailKey(id) });
+        qc.setQueryData<PlantJournal>(detailKey(id), (old) =>
+          old ? { ...old, updates: old.updates.filter((item) => item.id !== j.id) } : old,
+        );
+      }
     } catch {
-      setError("Could not restart this update. Try again.");
+      setError(action === "dismiss" ? "Could not dismiss this update. Try again." : "Could not restart this update. Try again.");
     } finally {
-      setRetrying("");
+      // Check for a cross-device change even when this request loses the race or the response is lost.
+      await qc.invalidateQueries({ queryKey: detailKey(id) });
+      jobLock.current = false;
+      setJobAction(null);
     }
   }
   return (
@@ -482,24 +495,37 @@ function Detail({ id }: { id: number }) {
         {jobs.length > 0 && (
           <div className="fn-jobs" aria-live="polite">
             {jobs.map((j) => (
-              <div key={j.id} className="fn-job">
-                <strong>
-                  {j.status === "FAILED"
-                    ? "Update not saved"
-                    : "Update pending"}
-                </strong>
-                <p>
-                  {j.status === "FAILED"
-                    ? "Nothing was added to history. Your inputs are kept for retry."
-                    : "Analysis is in progress. History stays unchanged until the update is ready."}
-                </p>
+              <div key={j.id} className="fn-job" data-job-id={j.id}>
+                <div>
+                  <strong>
+                    {j.status === "FAILED" ? "Update not saved" : "Update pending"}
+                  </strong>
+                  <p>
+                    {j.status === "FAILED"
+                      ? "Nothing was added to history. Your inputs are kept for retry."
+                      : "Analysis is in progress. History stays unchanged until the update is ready."}
+                  </p>
+                  {j.status === "FAILED" && (
+                    <button
+                      className="fn-chip"
+                      type="button"
+                      onClick={() => actOnJob(j, "retry")}
+                      disabled={jobAction !== null}
+                    >
+                      {jobAction?.id === j.id && jobAction.action === "retry" ? "Retrying…" : "Retry update"}
+                    </button>
+                  )}
+                </div>
                 {j.status === "FAILED" && (
                   <button
-                    className="fn-chip"
-                    onClick={() => retry(j)}
-                    disabled={Boolean(retrying)}
+                    className="fn-dismiss-job"
+                    type="button"
+                    aria-label="Dismiss failed update"
+                    title="Dismiss failed update"
+                    onClick={() => actOnJob(j, "dismiss")}
+                    disabled={jobAction !== null}
                   >
-                    {retrying === j.id ? "Retrying…" : "Retry update"}
+                    <X aria-hidden="true" size={16} />
                   </button>
                 )}
               </div>

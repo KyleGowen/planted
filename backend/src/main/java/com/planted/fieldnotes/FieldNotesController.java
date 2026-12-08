@@ -17,6 +17,14 @@ public class FieldNotesController {
     public FieldNotes.Job submit(@PathVariable long plant,@RequestParam UUID requestId,@RequestParam(required=false) String note,@RequestParam(required=false) MultipartFile photo) throws IOException{return notes.submit(plant,requestId,note,photo);}
     @PostMapping("/plants/{plant}/updates/{id}/retry") @ResponseStatus(HttpStatus.ACCEPTED)
     public void retry(@PathVariable long plant,@PathVariable UUID id){notes.retry(plant,id);}
+    @DeleteMapping("/plants/{plant}/updates/{id}")
+    public ResponseEntity<Void> dismiss(@PathVariable long plant,@PathVariable UUID id){
+        return switch(notes.dismiss(plant,id)){
+            case DISMISSED -> ResponseEntity.noContent().build();
+            case NOT_FOUND -> ResponseEntity.notFound().build();
+            case NOT_FAILED -> ResponseEntity.status(HttpStatus.CONFLICT).build();
+        };
+    }
     @PostMapping("/plants/{plant}/watered") public Map<String,UUID> water(@PathVariable long plant,@RequestParam UUID requestId){notes.water(plant,requestId);return Map.of("id",requestId);}
     @DeleteMapping("/plants/{plant}/watered/{id}") @ResponseStatus(HttpStatus.NO_CONTENT)
     public void undo(@PathVariable long plant,@PathVariable UUID id){notes.undo(plant,id);}

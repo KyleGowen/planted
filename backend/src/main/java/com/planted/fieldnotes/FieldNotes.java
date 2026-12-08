@@ -40,7 +40,7 @@ public class FieldNotes {
             ) events order by "createdAt" desc,id desc limit 100
             """,plant,plant));
         detail.put("updates",db.queryForList("""
-            select id,status,attempts from field_updates where plant_id=? and status<>'SAVED'
+            select id,status,attempts from field_updates where plant_id=? and status<>'SAVED' and dismissed_at is null
             order by created_at desc
             """,plant));
         detail.put("watering",db.queryForMap("""
@@ -83,7 +83,7 @@ public class FieldNotes {
           insert into field_updates(id,plant_id,note,photo,mime,fingerprint) values(?,?,?,?,?,?)
           on conflict(id) do nothing
           """,id,plant,note,photo,mime,fingerprint);
-        var jobs=db.query("select id,status,attempts from field_updates where id=? and plant_id=? and fingerprint=?",
+        var jobs=db.query("select id,status,attempts from field_updates where id=? and plant_id=? and fingerprint=? and dismissed_at is null",
           (rs,n)->new Job(rs.getObject(1,UUID.class),rs.getString(2),rs.getInt(3)),id,plant,fingerprint);
         if(jobs.isEmpty())throw new IllegalArgumentException("This request ID belongs to a different update.");
         return jobs.get(0);
@@ -91,8 +91,23 @@ public class FieldNotes {
     @Transactional
     public void retry(long plant,UUID id){
         lockPlant(plant);
-        int changed=db.update("update field_updates set status='PENDING',attempts=0,run_after=now(),lease=null where id=? and plant_id=? and status='FAILED'",id,plant);
-        if(changed!=1)throw new IllegalArgumentException("Only a failed update can be retried.");
+        int changed=db.update("update field_updates set status='PENDING',attempts=0,run_after=now(),lease=null where id=? and plant_id=? and status='FAILED' and dismissed_at is null",id,plant);
+        if(changed!=1)throw new IllegalArgumentException("Only a failed, undismissed update can be retried.");
+    }
+    enum Dismissal { DISMISSED, NOT_FOUND, NOT_FAILED }
+    @Transactional
+    public Dismissal dismiss(long plant,UUID id){
+        lockPlant(plant);
+        // Retry and dismiss take the same plant lock, and neither can change a running/saved job.
+        int changed=db.update("""
+            update field_updates set dismissed_at=now()
+            where id=? and plant_id=? and status='FAILED' and dismissed_at is null
+            """,id,plant);
+        if(changed==1)return Dismissal.DISMISSED;
+        var prior=db.query("select dismissed_at is not null from field_updates where id=? and plant_id=?",
+          (rs,n)->rs.getBoolean(1),id,plant);
+        return prior.isEmpty()?Dismissal.NOT_FOUND:
+          prior.get(0)?Dismissal.DISMISSED:Dismissal.NOT_FAILED;
     }
     record Media(byte[] bytes,String mime){}
     Optional<Media> media(UUID id){

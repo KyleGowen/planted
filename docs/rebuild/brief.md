@@ -4,7 +4,7 @@ Private, family-only plant gallery and care journal. Local/LAN, no login, subscr
 
 ## First build: one complete update loop
 
-From the gallery, open an existing plant, log Watered in one tap or submit a photo, text, or dictated note (individually or combined), and find a successful update once in the journal. Do not require a photo. A pending or failed submission is not history. Users can navigate away during processing and retry without reentering inputs. Basic factual actions work without OpenAI.
+From the gallery, open an existing plant, log Watered in one tap or submit a photo, text, or dictated note (individually or combined), and find a successful update once in the journal. Do not require a photo. A pending or failed submission is not history. A failed draft can be retried or dismissed with the X; dismissal persists across reloads and never changes saved history, photos, or reminders. Users can navigate away during processing and retry without reentering inputs. Basic factual actions work without OpenAI.
 
 - On phones, **Take photo** (fresh camera capture, rear-camera preference) is the first and primary attachment action every time; **Choose photo** (saved image) is secondary. Opening Add update never launches the camera or keyboard; tap the note field to type or dictate. Either can be reviewed and saved explicitly; cancelling capture or the picker preserves the current draft. Desktop retains its file picker.
 - A factual watering/fertilizing record and its next-reminder adjustment commit together. Undo reverses both; start around five seconds, with a way to correct accidental records after the toast.

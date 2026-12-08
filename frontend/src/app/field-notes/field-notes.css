@@ -429,6 +429,26 @@
   background: #f3eadf;
   border-color: #b99271;
 }
+.fn-job {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 4px;
+}
+.fn-dismiss-job {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -5px -6px 0 0;
+  border-radius: 7px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.fn-dismiss-job:hover:not(:disabled) {
+  background: var(--wash);
+  color: var(--ink);
+}
 .fn-job .fn-chip {
   margin-top: 8px;
 }

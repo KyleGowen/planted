@@ -4,6 +4,8 @@ Requires a packaged backend JAR, psql, Docker, curl, and the documented loopback
 Creates a random database on that container; drops only the database this run created.
 """
 import base64, json, os, pathlib, shutil, signal, socket, subprocess as sp, tempfile, time, uuid
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 DB='field_gate_'+uuid.uuid4().hex[:12]
 PG='planted-field-notes-fixture'
@@ -11,10 +13,12 @@ PORT=28081
 API=f'http://127.0.0.1:{PORT}/api/field-notes'
 def sql(q,database=DB):
     return sp.run(['docker','exec','-i',PG,'psql','-XAtq','-v','ON_ERROR_STOP=1','-U','planted','-d',database],input=q,text=True,capture_output=True,check=True).stdout.strip()
-def curl(path,*args,expected=200,raw=False):
+def curl(path,*args,expected=200,raw=False,return_status=False):
     p=sp.run(['curl','--noproxy','*','--max-time','7','-sS','-w','%{http_code}',*args,API+path],capture_output=True,check=True)
     data,status=p.stdout[:-3],int(p.stdout[-3:])
-    assert status==expected,(path,status,data[:250]);return data if raw or not data else json.loads(data)
+    assert status in (expected if isinstance(expected,tuple) else (expected,)),(path,status,data[:250])
+    if return_status:return status
+    return data if raw or not data else json.loads(data)
 def wait(f,seconds=25):
     end=time.monotonic()+seconds; err=None
     while time.monotonic()<end:
@@ -88,6 +92,45 @@ def run():
             assert len(detail['history'])==1 and detail['history'][0]['note']=='Leaf check' and detail['history'][0]['suggestion']
             assert count('plant_images')==1 and curl('/photos/'+str(j),raw=True)==photo.read_bytes()
             print('PASS pending -> injected partial failure x3 -> full rollback -> retry same draft -> committed exactly once; image byte match',flush=True)
+            # A queued/saved update cannot be dismissed, and IDs are scoped to the requested plant.
+            before_dismiss=curl(path)
+            pending=uuid.uuid4()
+            sql(f"insert into field_updates(id,plant_id,note,fingerprint,run_after) values('{pending}',{plant},'Queued check','gate-pending',now()+interval '1 hour')")
+            curl(path+'/updates/'+str(pending),'-X','DELETE',expected=409,raw=True)
+            curl(path+'/updates/'+str(j),'-X','DELETE',expected=409,raw=True)
+            d=uuid.uuid4()
+            submit(d,'[fixture:offline]',True)
+            wait(lambda:state(d)=='FAILED')
+            second=int(sql("insert into plants(name) values('Other test plant') returning id"))
+            curl(f'/plants/{second}/updates/{d}','-X','DELETE',expected=404,raw=True)
+            url=path+'/updates/'+str(d)
+            curl(url,'-X','DELETE',expected=204)
+            first_timestamp=sql(f"select dismissed_at from field_updates where id='{d}'")
+            assert first_timestamp and state(d)=='FAILED'
+            curl(url,'-X','DELETE',expected=204)
+            assert sql(f"select dismissed_at from field_updates where id='{d}'")==first_timestamp
+            curl(url+'/retry','-X','POST',expected=400)
+            submit(d,'[fixture:offline]',True,expected=400)
+            curl('/photos/'+str(d),expected=404,raw=True)
+            after_dismiss=curl(path)
+            assert all(u['id']!=str(d) for u in after_dismiss['updates'])
+            assert after_dismiss['history']==before_dismiss['history'] and after_dismiss['watering']==before_dismiss['watering']
+            assert after_dismiss['photoUrl']==before_dismiss['photoUrl'] and count('plant_images')==1
+            # Simultaneous retry/dismiss on a newly failed job has exactly one winner.
+            r=uuid.uuid4()
+            submit(r,'[fixture:offline]')
+            wait(lambda:state(r)=='FAILED')
+            race_path=path+'/updates/'+str(r)
+            barrier=Barrier(2)
+            def race(method, suffix, statuses):
+                barrier.wait()
+                return curl(race_path+suffix,'-X',method,expected=statuses,raw=True,return_status=True)
+            with ThreadPoolExecutor(2) as pool:
+                discard=pool.submit(race,'DELETE','',(204,409))
+                retry=pool.submit(race,'POST','/retry',(202,400))
+                assert (discard.result(),retry.result()) in ((204,400),(409,202))
+            print('PASS failed-only dismissal, plant ownership, idempotence, no visible writes, and concurrent Retry exclusion',flush=True)
+            if os.environ.get('FIELD_NOTES_DISMISS_GATE_ONLY')=='yes':return
             # Abruptly kill the real JVM while it is publishing; Postgres rolls the transaction back.
             sql("""create function sleeping_publication() returns trigger language plpgsql as $$
                     begin if new.note_text='Crash recovery' then perform pg_sleep(10); end if; return new; end $$;
