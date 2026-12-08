@@ -165,7 +165,8 @@ async function test(mode, id, plant, width, height) {
       const reminders = nav.querySelector('button[aria-label="Reminders"]');
       return gallery?.textContent.trim() === 'Gallery' && reminders?.disabled &&
         document.getElementById(b.getAttribute('aria-describedby'))?.textContent.trim() === 'Not in preview' &&
-        Math.abs(nav.getBoundingClientRect().bottom - innerHeight) <= 1;
+        !document.querySelector('.fn-mobile-update') &&
+        Math.abs(nav.closest('.fn-mobile-dock').getBoundingClientRect().bottom - innerHeight) <= 1;
     })()`),
     true,
   );
@@ -217,11 +218,31 @@ async function test(mode, id, plant, width, height) {
     await until(
       "document.activeElement.value === 'East window' && document.querySelector('.fn-grid').innerText.includes('Window fern') && !document.querySelector('.fn-grid').innerText.includes('Kitchen pothos')",
     );
+    await js("document.querySelector('.fn-grid a').click()");
+    await until("!!document.querySelector('#fn-note')");
     if (mode === "phone") {
-      await js("document.querySelector('.fn-grid a').click()");
-      await until("!!document.querySelector('.fn-detail-nav')");
+      await until(`(() => {
+        const action = document.querySelector('.fn-mobile-update');
+        const nav = document.querySelector('.fn-gallery-mobile');
+        const a = action?.getBoundingClientRect();
+        const n = nav.getBoundingClientRect();
+        return !!a && a.height >= 44 && a.bottom <= n.top && Math.abs(a.width - n.width) < 1 &&
+          document.querySelector('.fn-detail-nav').getClientRects().length === 0;
+      })()`);
+      await js("window.scrollTo(0, document.body.scrollHeight)");
+      await until("document.querySelector('.fn-journal').getBoundingClientRect().bottom < document.querySelector('.fn-mobile-dock').getBoundingClientRect().top");
+      const [x, y] = await js(`(() => {const r=document.querySelector('.fn-mobile-update').getBoundingClientRect();return [Math.round(r.x+r.width/2),Math.round(r.y+r.height/2)];})()`);
+      await c("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{x,y}] });
+      await c("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await until("document.activeElement?.id==='fn-note' && getComputedStyle(document.querySelector('.fn-mobile-dock')).visibility==='hidden' && document.querySelector('#fn-note').getBoundingClientRect().top >= 0");
+      await js("document.activeElement.blur()");
+      await until("getComputedStyle(document.querySelector('.fn-mobile-dock')).visibility==='visible'");
       await js("document.querySelector('.fn-gallery-mobile a').click()");
-      await until("document.querySelector('.fn-gallery-mobile a')?.getAttribute('aria-current') === 'page' && document.querySelector('h1')?.textContent === 'Plant gallery'");
+      await until("document.querySelector('.fn-gallery-mobile a')?.getAttribute('aria-current') === 'page' && document.querySelector('h1')?.textContent === 'Plant gallery' && !document.querySelector('.fn-mobile-update')");
+      console.log(`${width}×${height}: contextual dock, real tap focus, no overlap and navigation PASS`);
+    } else {
+      assert.equal(await js("document.querySelector('.fn-mobile-dock').getClientRects().length"), 0);
+      assert.equal(await js("document.querySelector('.fn-detail-nav > .fn-back').getClientRects().length"), 1);
     }
     await cmd("Target.closeTarget", { targetId });
     console.log(`${mode} ${width}×${height}: keyboard focus, sage ring, search and room filter PASS`);
@@ -235,7 +256,7 @@ async function test(mode, id, plant, width, height) {
   );
   await shot("journal");
   if (mode === "phone") {
-    await js("document.querySelector('a.fn-jump').click()");
+    await js("document.querySelector('.fn-mobile-update').click()");
     await until("document.activeElement?.id==='fn-note'");
   }
   assert.equal(

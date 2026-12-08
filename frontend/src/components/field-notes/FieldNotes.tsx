@@ -11,6 +11,7 @@ import {
   Droplet,
   ImageIcon,
   Leaf,
+  Plus,
   Search,
   Sprout,
 } from "lucide-react";
@@ -584,7 +585,25 @@ export function FieldNotes({ plantId }: { plantId?: number }) {
             </div>
           )}
         </main>
-        <MobileGalleryNav gallery={!plantId} />
+        <div className="fn-mobile-dock">
+          {plantId !== undefined && (
+            <button
+              type="button"
+              className="fn-primary fn-mobile-update"
+              aria-controls="fn-note"
+              onClick={() => {
+                const note = document.getElementById("fn-note");
+                // Focus during the tap, not in a timer, so phones can open the keyboard.
+                note?.focus({ preventScroll: true });
+                note?.scrollIntoView({ block: "start" });
+              }}
+            >
+              <Plus aria-hidden="true" size={18} />
+              Add update
+            </button>
+          )}
+          <MobileGalleryNav gallery={!plantId} />
+        </div>
       </div>
     </>
   );
