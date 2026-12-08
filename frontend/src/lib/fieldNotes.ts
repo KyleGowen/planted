@@ -29,6 +29,7 @@ export interface CareCorrection {
   legacyWater: boolean;
 }
 export interface PlantJournal extends Specimen {
+  description?: string | null;
   history: JournalEntry[];
   photos?: { photoUrl: string; createdAt: string }[];
   updates: Job[];

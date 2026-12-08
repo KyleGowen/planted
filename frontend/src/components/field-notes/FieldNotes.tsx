@@ -15,6 +15,7 @@ import {
   ImageIcon,
   Leaf,
   NotebookPen,
+  Pencil,
   Plus,
   Search,
   Sprout,
@@ -498,6 +499,94 @@ function CorrectCare({ plantId, correction }: { plantId: number; correction: Car
     </div>
   );
 }
+function PlantDetailsEditor({ plant }: { plant: PlantJournal }) {
+  const qc = useQueryClient();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const lock = useRef(false);
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [room, setRoom] = useState("");
+  const [description, setDescription] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+
+  function start() {
+    setName(plant.name ?? "");
+    setRoom(plant.location ?? "");
+    setDescription(plant.description ?? "");
+    setNotice("");
+    setError("");
+    setOpen(true);
+  }
+
+  function close() {
+    setOpen(false);
+    trigger.current?.focus();
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (lock.current) return;
+    if (!name.trim()) {
+      setError("Enter a plant name.");
+      return;
+    }
+    lock.current = true;
+    setSaving(true);
+    setError("");
+    try {
+      const updated = await call<Pick<PlantJournal, "name" | "location" | "description">>(endpoint(plant.id) + "/details", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, room, description }),
+      });
+      await qc.cancelQueries({ queryKey: detailKey(plant.id) });
+      qc.setQueryData<PlantJournal>(detailKey(plant.id), current => current && {
+        ...current, name: updated.name, location: updated.location ?? null, description: updated.description ?? null,
+      });
+      void qc.invalidateQueries({ queryKey: catalogKey });
+      void qc.invalidateQueries({ queryKey: ["field-notes", "reminders"] });
+      setNotice("Plant details saved.");
+      close();
+    } catch {
+      setError("Could not save the plant details. Your edits are still here.");
+    } finally {
+      lock.current = false;
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="fn-plant-details">
+      {plant.description && !open && <p className="fn-plant-description">{plant.description}</p>}
+      <button ref={trigger} className="fn-chip" type="button" aria-expanded={open}
+        aria-disabled={saving || undefined} onClick={() => { if (!lock.current) (open ? close : start)(); }}>
+        <Pencil size={15} aria-hidden="true" /> Edit details
+      </button>
+      <p className="fn-status" role="status">{notice}</p>
+      {open && (
+        <form className="fn-composer fn-details-form" aria-label="Edit plant details" onSubmit={save}>
+          <label htmlFor="fn-plant-name">Name</label>
+          <input className="fn-details-input" id="fn-plant-name" value={name} maxLength={160} required
+            disabled={saving} onChange={event => setName(event.target.value)} />
+          <label htmlFor="fn-plant-room">Room</label>
+          <input className="fn-details-input" id="fn-plant-room" value={room} maxLength={120}
+            disabled={saving} onChange={event => setRoom(event.target.value)} />
+          <label htmlFor="fn-plant-description">Description</label>
+          <textarea id="fn-plant-description" value={description} maxLength={4000}
+            disabled={saving} onChange={event => setDescription(event.target.value)} />
+          {error && <p className="fn-error" role="alert">{error}</p>}
+          <div className="fn-actions">
+            <button className="fn-primary" type="submit" disabled={saving}>{saving ? "Saving…" : "Save details"}</button>
+            <button className="fn-chip" type="button" disabled={saving} onClick={close}>Cancel</button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
+
 function Detail({ id }: { id: number }) {
   const qc = useQueryClient();
   const q = useQuery({
@@ -576,6 +665,7 @@ function Detail({ id }: { id: number }) {
             <i>{data.species}</i>
           </p>
         )}
+        <PlantDetailsEditor key={id} plant={data} />
       </header>
       <div className="fn-detail-grid">
         <div className="fn-plate">

@@ -389,6 +389,32 @@
 .fn-detail-heading {
   margin: 20px 0 25px;
 }
+.fn-plant-details { margin-block-start: 12px; }
+.fn-plant-description {
+  max-inline-size: 64ch;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin-block-end: 12px;
+}
+.fn-details-form {
+  max-inline-size: 36rem;
+  margin-block-start: 10px;
+}
+.fn-details-input {
+  display: block;
+  inline-size: 100%;
+  min-block-size: 44px;
+  font: inherit;
+  font-size: 16px;
+  border: 1px solid #aeb9a7;
+  border-radius: 6px;
+  padding: 10px;
+  background: #fffef9;
+}
+.fn-details-form :is(input, textarea):focus-visible {
+  outline: 2px solid #667d5c;
+  outline-offset: 1px;
+}
 .fn-detail-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.23fr) minmax(265px, 1fr);

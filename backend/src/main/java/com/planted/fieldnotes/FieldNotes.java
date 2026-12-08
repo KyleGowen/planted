@@ -44,6 +44,7 @@ public class FieldNotes {
         var cards=db.queryForList(CARD+" and p.id=?",plant);
         if(cards.isEmpty()) throw new IllegalArgumentException("Plant not found");
         var detail=new LinkedHashMap<>(cards.get(0));
+        detail.put("description",db.queryForObject("select journal_description from plants where id=?",String.class,plant));
         detail.put("photos",db.queryForList("""
             select case when storage_type='LOCAL' then '/images/'||storage_path else storage_path end as "photoUrl",
                    coalesce(captured_at,created_at) as "createdAt"
@@ -99,6 +100,24 @@ public class FieldNotes {
             """,plant,plant,plant));
         detail.put("careReminderDue", reminderRead.hasDue(plant));
         return detail;
+    }
+
+    Optional<Map<String,Object>> editDetails(long plant,String name,String room,String description){
+        String normalizedName=detailText(name,160,"Name");
+        if(normalizedName==null) throw new IllegalArgumentException("Enter a plant name");
+        return db.queryForList("""
+            update plants set name=?,location=?,journal_description=?,updated_at=now()
+            where id=? and status='ACTIVE'
+            returning name,location,journal_description as description
+            """, normalizedName,detailText(room,120,"Room"),detailText(description,4000,"Description"),plant)
+            .stream().findFirst();
+    }
+
+    private static String detailText(String value,int limit,String label){
+        if(value==null) return null;
+        String text=value.strip();
+        if(text.length()>limit) throw new IllegalArgumentException(label+" must be at most "+limit+" characters");
+        return text.isEmpty()?null:text;
     }
 
     static boolean onOrBeforeLocalToday(OffsetDateTime due,Instant now,ZoneId zone){

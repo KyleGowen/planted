@@ -13,6 +13,11 @@ public class FieldNotesController {
     FieldNotesController(FieldNotes notes,FieldCareReminders careReminders){this.notes=notes;this.careReminders=careReminders;}
     @GetMapping("/plants") public List<Map<String,Object>> plants(){return notes.plants();}
     @GetMapping("/plants/{plant}") public Map<String,Object> plant(@PathVariable long plant){return notes.detail(plant);}
+    public record PlantDetails(String name, String room, String description) {}
+    @PutMapping("/plants/{plant}/details")
+    public ResponseEntity<Map<String,Object>> editDetails(@PathVariable long plant,@RequestBody PlantDetails request){
+        return ResponseEntity.of(notes.editDetails(plant,request.name(),request.room(),request.description()));
+    }
     @PostMapping(value="/plants/{plant}/updates",consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.ACCEPTED)
     public FieldNotes.Job submit(@PathVariable long plant,@RequestParam UUID requestId,@RequestParam(required=false) String note,@RequestParam(required=false) MultipartFile photo) throws IOException{return notes.submit(plant,requestId,note,photo);}

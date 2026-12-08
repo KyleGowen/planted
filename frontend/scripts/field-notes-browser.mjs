@@ -136,6 +136,52 @@ async function test(mode, id, plant, width, height) {
       );
     }
   }
+  if (process.env.FIELD_NOTES_DETAILS_ONLY === "yes") {
+    const path = "/api/field-notes/plants/" + id;
+    const before = await fetch(new URL(path, origin)).then(r => r.json());
+    const open = () => js(`document.querySelector('.fn-plant-details button').click()`);
+    const fill = (name, room, description) => js(`(() => {
+      const set = (selector, text, proto) => {
+        const input = document.querySelector(selector);
+        Object.getOwnPropertyDescriptor(proto, "value").set.call(input, text);
+        input.dispatchEvent(new Event("input", {bubbles:true}));
+      };
+      set("#fn-plant-name", ${JSON.stringify(name)}, HTMLInputElement.prototype);
+      set("#fn-plant-room", ${JSON.stringify(room)}, HTMLInputElement.prototype);
+      set("#fn-plant-description", ${JSON.stringify(description)}, HTMLTextAreaElement.prototype);
+    })()`);
+    await c("Page.navigate", { url: new URL("/field-notes/" + id, origin).href });
+    await until("!!document.querySelector('.fn-plant-details button')");
+    assert.equal(await js("document.querySelector('h1').textContent"), plant);
+    await open();
+    await fill("Not saved", "Not saved", "Not saved");
+    await js("document.querySelector('.fn-details-form button[type=button]').click()");
+    assert.equal(await js("document.querySelector('.fn-details-form') === null"), true);
+    await open();
+    assert.equal(await js("document.querySelector('#fn-plant-name').value"), plant);
+    const updated = { name: plant + " renamed", room: "Reading nook", description: "Owner description\nSecond line." };
+    await fill(updated.name, updated.room, updated.description);
+    assert.equal(await js("document.documentElement.scrollWidth <= innerWidth+1"), true);
+    await js("document.querySelector('.fn-details-form button[type=submit]').click()");
+    await until(`document.querySelector('h1').textContent === ${JSON.stringify(updated.name)}`);
+    assert.equal(await js("document.querySelector('.fn-plant-description').textContent"), updated.description);
+    await c("Page.reload");
+    await until(`document.querySelector('h1')?.textContent === ${JSON.stringify(updated.name)}`);
+    const after = await fetch(new URL(path, origin)).then(r => r.json());
+    assert.deepEqual([after.name, after.location, after.description], [updated.name, updated.room, updated.description]);
+    for (const key of ["species","photos","history"]) assert.deepEqual(after[key], before[key]);
+    const cards = await fetch(new URL("/api/field-notes/plants", origin)).then(r => r.json());
+    assert.equal(cards.find(card => card.id === id).location, updated.room);
+    await open();
+    await fill(updated.name, "", "");
+    await js("document.querySelector('.fn-details-form button[type=submit]').click()");
+    await until("!document.querySelector('.fn-details-form') && !document.querySelector('.fn-plant-description')");
+    const cleared = await fetch(new URL(path, origin)).then(r => r.json());
+    assert.deepEqual([cleared.location ?? null, cleared.description ?? null], [null, null]);
+    await cmd("Target.closeTarget", { targetId });
+    console.log(`${mode}: plant details save, cancel, clear, reload, and care history preservation PASS`);
+    return;
+  }
   const target = new URL("/field-notes", origin).href;
   await c("Page.navigate", { url: target });
   await until(

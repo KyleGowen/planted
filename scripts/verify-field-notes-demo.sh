@@ -56,4 +56,5 @@ FIELD_NOTES_FOCUS_ONLY=yes node scripts/field-notes-browser.mjs || failure=1
 FIELD_NOTES_DISMISS_ONLY=yes node scripts/field-notes-browser.mjs || failure=1
 node scripts/field-notes-photo-browser.mjs || failure=1
 node scripts/field-notes-advice-smoke.mjs || failure=1
+FIELD_NOTES_DETAILS_ONLY=yes node scripts/field-notes-browser.mjs || failure=1
 exit "$failure"
