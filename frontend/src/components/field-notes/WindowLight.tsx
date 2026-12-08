@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { call, endpoint, type Specimen } from "@/lib/fieldNotes";
 import { advanceFrame, frameSlides, FRAME_DURATION_MS, photoDate } from "./photoDecks";
 import { getFramePhotoLayout } from "./frameCrop";
@@ -43,7 +43,21 @@ function useScreenWakeLock(active: boolean) {
   }, [active]);
 }
 
-function FramePhoto({ src, onError }: { src: string; onError: () => void }) {
+const pairedViewport = "(min-width: 700px) and (min-aspect-ratio: 5/4)";
+const wideSnapshot = () => window.matchMedia(pairedViewport).matches;
+const serverWideSnapshot = () => false;
+function subscribeToWide(callback: () => void) {
+  const media = window.matchMedia(pairedViewport);
+  media.addEventListener("change", callback);
+  return () => media.removeEventListener("change", callback);
+}
+
+function FramePhoto({ src, onError, onDimensions, paired }: {
+  src: string;
+  onError: () => void;
+  onDimensions: (src: string, ratio: number) => void;
+  paired: boolean;
+}) {
   const photo = useRef<HTMLImageElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const [layout, setLayout] = useState<(ReturnType<typeof getFramePhotoLayout> & { inset: boolean })>();
@@ -73,7 +87,7 @@ function FramePhoto({ src, onError }: { src: string; onError: () => void }) {
 
   return (
     <div ref={stage} className={styles.photoStage}>
-      {layout?.inset && (
+      {layout?.inset && !paired && (
         // Decorative only, reuses the same already-loaded URL.
         // eslint-disable-next-line @next/next/no-img-element
         <img className={styles.ambient} src={src} alt="" aria-hidden="true" />
@@ -82,7 +96,11 @@ function FramePhoto({ src, onError }: { src: string; onError: () => void }) {
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img ref={photo} className={styles.image}
         style={layout ? { width: layout.width, height: layout.height, objectPosition: layout.objectPosition, objectFit: "cover" } : undefined}
-        src={src} alt="" fetchPriority="high" onLoad={recrop} onError={onError} />
+        src={src} alt="" fetchPriority="high" onLoad={event => {
+          const { naturalWidth, naturalHeight } = event.currentTarget;
+          onDimensions(src, naturalWidth / naturalHeight);
+          recrop();
+        }} onError={onError} />
     </div>
   );
 }
@@ -90,6 +108,11 @@ function FramePhoto({ src, onError }: { src: string; onError: () => void }) {
 export function WindowLight() {
   const router = useRouter();
   const [index, setIndex] = useState(0);
+  const wide = useSyncExternalStore(subscribeToWide, wideSnapshot, serverWideSnapshot);
+  const [ratios, setRatios] = useState<ReadonlyMap<string, number>>(new Map());
+  const setRatio = useCallback((src: string, ratio: number) => {
+    setRatios(before => before.get(src) === ratio ? before : new Map(before).set(src, ratio));
+  }, []);
   const [unavailable, setUnavailable] = useState<ReadonlySet<string>>(new Set());
   const catalog = useQuery({
     queryKey: ["field-notes", "plants"],
@@ -101,37 +124,53 @@ export function WindowLight() {
   const candidates = frameSlides(catalog.data ?? []);
   const slides = candidates.filter((slide) => !unavailable.has(slide.src));
   const count = slides.length;
-  const current = count ? slides[index % count] : undefined;
-  const next = useCallback(() => {
-    if (count > 1) setIndex((before) => advanceFrame(before, count));
-  }, [count]);
-  const previous = useCallback(() => {
-    if (count > 1) setIndex((before) => (before + count - 1) % count);
-  }, [count]);
-  useScreenWakeLock(Boolean(current));
+  const slot = count ? index % count : 0;
+  const single = slides[slot];
+  const pairStart = slot - slot % 2;
+  const first = slides[pairStart], second = slides[pairStart + 1];
+  const partner = slot === pairStart ? second : first;
+  const currentRatio = single ? ratios.get(single.src) : undefined;
+  const partnerSrc = wide && currentRatio !== undefined && currentRatio > 0 && currentRatio < 1 &&
+    partner?.src !== single?.src && partner && !ratios.has(partner.src) ? partner.src : undefined;
+  // Read just the neighboring photo's natural size, not the whole collection.
+  useEffect(() => {
+    if (!partnerSrc) return;
+    const probe = new Image();
+    probe.onload = () => setRatio(partnerSrc, probe.naturalWidth / probe.naturalHeight);
+    probe.onerror = () => setRatio(partnerSrc, 0);
+    probe.src = partnerSrc;
+    return () => { probe.onload = null; probe.onerror = null; };
+  }, [partnerSrc, setRatio]);
+  const portrait = (src: string) => (ratios.get(src) ?? 0) > 0 && (ratios.get(src) ?? 0) < 1;
+  const paired = wide && !!first && !!second && first.src !== second.src && portrait(first.src) && portrait(second.src);
+  const visible = paired ? [first, second] : single ? [single] : [];
+  const moveable = count > (paired ? 2 : 1);
+  const nextSlot = advanceFrame(paired ? pairStart + 1 : slot, count);
+  const previousSlot = count ? ((paired ? pairStart : slot) + count - 1) % count : 0;
+  useScreenWakeLock(Boolean(single));
 
   useEffect(() => {
-    if (count <= 1) return;
-    const timer = window.setTimeout(next, FRAME_DURATION_MS);
+    if (!moveable) return;
+    const timer = window.setTimeout(() => setIndex(nextSlot), FRAME_DURATION_MS);
     return () => window.clearTimeout(timer);
-  }, [count, current?.id, current?.src, next]);
+  }, [moveable, single?.id, single?.src, nextSlot]);
 
   useEffect(() => {
     function handleKey(event: KeyboardEvent) {
       if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
-      if (event.key === "ArrowRight" && count > 1) {
+      if (event.key === "ArrowRight" && moveable) {
         event.preventDefault();
-        next();
-      } else if (event.key === "ArrowLeft" && count > 1) {
+        setIndex(nextSlot);
+      } else if (event.key === "ArrowLeft" && moveable) {
         event.preventDefault();
-        previous();
+        setIndex(previousSlot);
       } else if (event.key === "Escape") {
         router.replace("/field-notes");
       }
     }
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [count, next, previous, router]);
+  }, [moveable, nextSlot, previousSlot, router]);
 
   const message = catalog.isPending
     ? "Opening frame mode…"
@@ -141,20 +180,26 @@ export function WindowLight() {
 
   return (
     <main id="journal-content" className={styles.frame} aria-label="Window Light frame mode">
-      {current ? (
-        <figure className={styles.slide} key={current.id + ":" + current.src}>
-          <FramePhoto src={current.src} onError={() => setUnavailable((before) => new Set([...before, current.src]))} />
-          <figcaption className={styles.caption}>
-            <span className={styles.plant}>{current.name}</span>
-            {(current.room || current.date) && (
-              <span className={styles.room}>
-                {current.room}
-                {current.room && current.date && " · "}
-                {current.date && <time dateTime={current.date}>{photoDate(current.date)}</time>}
-              </span>
-            )}
-          </figcaption>
-        </figure>
+      {visible.length ? (
+        <div className={paired ? styles.photoPair : styles.singlePhoto}
+          style={paired ? { "--first-ratio": ratios.get(first.src), "--second-ratio": ratios.get(second.src) } as CSSProperties : undefined}>
+          {visible.map(current => (
+            <figure className={styles.slide} key={current.id + ":" + current.src}>
+              <FramePhoto src={current.src} paired={paired} onDimensions={setRatio}
+                onError={() => setUnavailable((before) => new Set([...before, current.src]))} />
+              <figcaption className={styles.caption}>
+                <span className={styles.plant}>{current.name}</span>
+                {(current.room || current.date) && (
+                  <span className={styles.room}>
+                    {current.room}
+                    {current.room && current.date && " · "}
+                    {current.date && <time dateTime={current.date}>{photoDate(current.date)}</time>}
+                  </span>
+                )}
+              </figcaption>
+            </figure>
+          ))}
+        </div>
       ) : (
         <div className={styles.message}>
           <p role="status">{message}</p>
@@ -162,6 +207,7 @@ export function WindowLight() {
             <button className={styles.retry} type="button" onClick={() => {
               setIndex(0);
               setUnavailable(new Set());
+              setRatios(new Map());
               void catalog.refetch();
             }}>Try again</button>
           )}
@@ -171,12 +217,12 @@ export function WindowLight() {
         aria-label="Exit Frame Mode" title="Exit Frame Mode (Esc)">
         <X size={19} strokeWidth={1.7} aria-hidden="true" />
       </Link>
-      {count > 1 && (
+      {moveable && (
         <>
-          <button className={`${styles.control} ${styles.previous}`} type="button" aria-label="Previous photo" title="Previous photo" onClick={previous}>
+          <button className={`${styles.control} ${styles.previous}`} type="button" aria-label="Previous photo" title="Previous photo" onClick={() => setIndex(previousSlot)}>
             <ArrowLeft size={24} strokeWidth={1.7} aria-hidden="true" />
           </button>
-          <button className={`${styles.control} ${styles.next}`} type="button" aria-label="Next plant" title="Next plant" onClick={next}>
+          <button className={`${styles.control} ${styles.next}`} type="button" aria-label="Next plant" title="Next plant" onClick={() => setIndex(nextSlot)}>
             <ArrowRight size={24} strokeWidth={1.7} aria-hidden="true" />
           </button>
         </>

@@ -103,3 +103,21 @@
   border-radius: 6px;
   cursor: pointer;
 }
+
+.singlePhoto, .photoPair { position: absolute; inset: 0; }
+.photoPair {
+  display: grid;
+  grid-template-columns:
+    minmax(0, min(calc(50% - 3px), calc(100dvh * var(--first-ratio))))
+    minmax(0, min(calc(50% - 3px), calc(100dvh * var(--second-ratio))));
+  justify-content: center;
+  gap: 6px;
+  background: #161d16;
+}
+.photoPair .slide { position: relative; min-inline-size: 0; overflow: hidden; }
+.photoPair .caption {
+  inset-inline-start: clamp(13px, 2vw, 28px);
+  inset-block-end: clamp(18px, 4vh, 44px);
+  max-inline-size: calc(100% - 26px);
+}
+.photoPair .plant { font-size: clamp(21px, 2.7vw, 44px); }

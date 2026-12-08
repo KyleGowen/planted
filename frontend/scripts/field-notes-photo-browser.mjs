@@ -48,7 +48,8 @@ const stopped = new Promise((resolve) => chrome.once("exit", resolve));
 chrome.once("exit", () => { for (const request of pending.values()) request.reject(Error("Chrome exited.")); });
 const safetyTimer = setTimeout(() => chrome.kill("SIGTERM"), 155_000);
 
-async function run(mobile) {
+async function run(mobile, pairing = false) {
+  const companion = { ...fern, id: 4, name: "Fixture companion", latestPhotoUrl: photo("portrait2") };
   const requests = [];
   const { targetId } = await command("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await command("Target.attachToTarget", { targetId, flatten: true });
@@ -59,8 +60,8 @@ async function run(mobile) {
     const path = new URL(request.url).pathname;
     requests.push(path);
     const svg = path.endsWith(".svg");
-    const portrait = path === photo("portrait") || path === photo("history2");
-    let body = path === base ? plants : path === base + "/1" ? { ...fern, photoUrl: fern.latestPhotoUrl, photos: history, history: [], updates: [], watering: {}, careReminderDue: false } : null;
+    const portrait = path === photo("portrait2") || path === photo("portrait") || path === photo("history2");
+    let body = path === base ? (pairing ? [fern, companion, cactus, photoLess] : plants) : path === base + "/1" ? { ...fern, photoUrl: fern.latestPhotoUrl, photos: history, history: [], updates: [], watering: {}, careReminderDue: false } : null;
     if (svg) {
       const leaves = portrait
         ? '<ellipse cx="225" cy="135" rx="90" ry="66" fill="#32703d"/><ellipse cx="170" cy="205" rx="40" ry="24" fill="#508745"/><path d="M225 135v485" stroke="#5a452b" stroke-width="9"/><path d="M105 610h245l-24 135H130z" fill="#96331f"/><ellipse cx="227" cy="614" rx="123" ry="27" fill="#443022"/>'
@@ -111,6 +112,29 @@ async function run(mobile) {
   await send("Page.navigate", { url: route });
   await until(`${nav} && ${select("Open journal for Fixture fern")}`);
   await js(`${nav}.click()`);
+  if (pairing) {
+    const photos = `${frame}?.querySelectorAll('figure img[fetchpriority=high]')`;
+    const srcAt = index => `${photos}?.[${index}]?.getAttribute('src')`;
+    await until(`${photos}?.length === 2 && ${srcAt(0)} === '${fern.latestPhotoUrl}' && ${srcAt(1)} === '${companion.latestPhotoUrl}'`);
+    assert.equal(await js(`${frame}.querySelectorAll('img').length`), 2, "paired layout doesn't use a blurred backdrop");
+    assert.ok(await js(`${photos}[1].getBoundingClientRect().left > ${photos}[0].getBoundingClientRect().right`));
+    await until("window.__plantedFrameTimers.size === 1");
+    await js("window.__plantedFrameTimers.values().next().value()");
+    await until(`${photos}?.length === 1 && ${srcAt(0)} === '${cactus.latestPhotoUrl}'`);
+    await js(`${select("Previous photo")}.click()`);
+    await until(`${photos}?.length === 2 && ${srcAt(0)} === '${fern.latestPhotoUrl}'`);
+    await viewport(390, 844);
+    await until(`${photos}?.length === 1`);
+    await viewport(1366, 768);
+    await until(`${photos}?.length === 2`);
+    await js(`${select("Next plant")}.click()`);
+    await until(`${photos}?.length === 1 && ${srcAt(0)} === '${cactus.latestPhotoUrl}'`);
+    console.log("Paired portrait framing: distinct photos, no blur, single landscape, Next/Previous, timer, orientation PASS");
+    await command("Target.closeTarget", { targetId });
+    handlers.delete(sessionId);
+    return;
+  }
+
   await until(`${visibleSrc}?.getAttribute('src') === '${fern.latestPhotoUrl}' && ${visibleSrc}?.naturalHeight === 800`);
   assert.equal(await js(`getComputedStyle(${visibleSrc}).objectFit`), "cover");
   assert.equal(await js(`${frame}.querySelector('figcaption time').dateTime`), fern.latestPhotoAt);
@@ -203,6 +227,7 @@ async function run(mobile) {
 try {
   await run(false);
   await run(true);
+  await run(false, true);
 } finally {
   clearTimeout(safetyTimer);
   chrome.kill("SIGTERM");
