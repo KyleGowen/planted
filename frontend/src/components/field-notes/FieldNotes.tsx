@@ -303,7 +303,7 @@ function AddUpdate({ id }: { id: number }) {
             onChange={selectPhoto}
           />
         </label>
-        <label className="fn-file" htmlFor="fn-photo">
+        <label className="fn-file fn-chip" htmlFor="fn-photo">
           <ImageIcon size={17} aria-hidden="true" />
           Choose photo
           <input

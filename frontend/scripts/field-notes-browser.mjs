@@ -285,7 +285,12 @@ async function test(mode, id, plant, width, height) {
         const library = document.querySelector('#fn-photo');
         const cameraLabel = camera.labels[0];
         const libraryLabel = library.labels[0];
-        return cameraLabel === document.querySelector('.fn-photo-actions').firstElementChild &&
+        const watered = getComputedStyle(document.querySelector(".fn-care .fn-water button"));
+        const chooser = getComputedStyle(libraryLabel);
+        return ["borderTopWidth","borderTopStyle","borderTopColor","borderRadius","color","fontWeight","backgroundColor"].every(key => chooser[key] === watered[key]) &&
+          chooser.borderTopStyle === "solid" && chooser.backgroundColor === "rgba(0, 0, 0, 0)" &&
+          getComputedStyle(cameraLabel).backgroundColor === "rgb(227, 237, 223)" &&
+          cameraLabel === document.querySelector('.fn-photo-actions').firstElementChild &&
           cameraLabel.getBoundingClientRect().top < document.querySelector('#fn-note').getBoundingClientRect().top &&
           cameraLabel.getClientRects().length > 0 && cameraLabel.textContent.trim() === "Take photo" &&
           getComputedStyle(cameraLabel).backgroundColor !== getComputedStyle(libraryLabel).backgroundColor &&
@@ -345,7 +350,7 @@ async function test(mode, id, plant, width, height) {
         ["fixture-library.jpg","image/jpeg",null],
       ]);
       assert(photoRequests.every(p=>p.size>0));
-      console.log(`${width}×${height}: camera-first, both previews, cancel, reselect, explicit multipart Save PASS (uploads intercepted)`);
+      console.log(`${width}×${height}: camera-first, outlined chooser, both previews, cancel, reselect, explicit multipart Save PASS (uploads intercepted)`);
       await js("document.querySelector('.fn-gallery-mobile a').click()");
       await until("document.querySelector('.fn-gallery-mobile a')?.getAttribute('aria-current') === 'page' && document.querySelector('h1')?.textContent === 'Plant gallery' && !document.querySelector('.fn-mobile-update') && !!document.querySelector('.fn-gallery-mobile [aria-label=\"Frame mode\"]')");
       assert.deepEqual(await tabSlots(), gallerySlots);
