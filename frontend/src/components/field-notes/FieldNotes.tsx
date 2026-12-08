@@ -11,6 +11,7 @@ import {
   Droplet,
   ImageIcon,
   Leaf,
+  NotebookPen,
   Search,
   Sprout,
 } from "lucide-react";
@@ -525,6 +526,7 @@ function MobileGalleryNav({ gallery }: { gallery: boolean }) {
             note?.scrollIntoView({ block: "start" });
           }}
         >
+          <NotebookPen aria-hidden="true" size={19} />
           <span>Add update</span>
         </button>
       )}

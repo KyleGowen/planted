@@ -242,7 +242,14 @@ async function test(mode, id, plant, width, height) {
       assert.deepEqual(await tabSlots(), gallerySlots);
       assert.deepEqual(await tabColors(".fn-mobile-update"), await tabColors(".fn-gallery-mobile a"));
       assert.notDeepEqual(await tabColors(".fn-mobile-update"), selectedPalette);
-      assert.equal(await js("document.querySelector('.fn-mobile-update').innerHTML"), "<span>Add update</span>");
+      assert.equal(await js(`(() => {
+        const update = document.querySelector('.fn-mobile-update');
+        const icon = update.querySelector('svg');
+        const gallery = document.querySelector('.fn-gallery-mobile > a svg');
+        return update.textContent.trim() === "Add update" && icon.classList.contains("lucide-notebook-pen") &&
+          icon.getAttribute("aria-hidden") === "true" &&
+          ["width", "height", "stroke", "stroke-width"].every(a => icon.getAttribute(a) === gallery.getAttribute(a));
+      })()`), true);
       await c("DOM.enable");
       await c("CSS.enable");
       const document = await c("DOM.getDocument");
