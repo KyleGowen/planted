@@ -18,10 +18,8 @@
 }
 .image {
   display: block;
-  object-fit: contain;
-}
-@media (orientation: landscape) {
-  .image[data-orientation="landscape"] { object-fit: cover; }
+  object-fit: cover;
+  image-orientation: from-image;
 }
 .caption {
   position: absolute;

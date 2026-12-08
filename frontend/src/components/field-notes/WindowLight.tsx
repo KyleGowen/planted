@@ -4,9 +4,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight } from "lucide-react";
-import { useCallback, useEffect, useState, type SyntheticEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { call, endpoint, type Specimen } from "@/lib/fieldNotes";
 import { advanceFrame, frameSlides, FRAME_DURATION_MS, photoDate } from "./photoDecks";
+import { getFrameObjectPosition } from "./frameCrop";
 import styles from "./WindowLight.module.css";
 
 function useScreenWakeLock(active: boolean) {
@@ -43,15 +44,31 @@ function useScreenWakeLock(active: boolean) {
 }
 
 function FramePhoto({ src, onError }: { src: string; onError: () => void }) {
-  const [orientation, setOrientation] = useState<"landscape" | "portrait">();
-  function loaded(e: SyntheticEvent<HTMLImageElement>) {
-    const { naturalWidth, naturalHeight } = e.currentTarget;
-    setOrientation(naturalWidth > naturalHeight ? "landscape" : "portrait");
-  }
+  const photo = useRef<HTMLImageElement>(null);
+  const [position, setPosition] = useState("50% 50%");
+  const recrop = useCallback(() => {
+    const image = photo.current;
+    if (!image || !image.naturalWidth || !image.naturalHeight) return;
+    const { width, height } = image.getBoundingClientRect();
+    if (width > 0 && height > 0) setPosition(getFrameObjectPosition(image, width, height));
+  }, []);
+  useEffect(() => {
+    const image = photo.current;
+    if (!image) return;
+    recrop();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", recrop);
+      return () => window.removeEventListener("resize", recrop);
+    }
+    const observer = new ResizeObserver(recrop);
+    observer.observe(image);
+    return () => observer.disconnect();
+  }, [recrop]);
   return (
-    // The plant title is the nearby visible caption. Local originals are not resized by an external optimizer.
+    // Only the viewport crop changes. The existing photo source stays untouched.
     // eslint-disable-next-line @next/next/no-img-element
-    <img className={styles.image} data-orientation={orientation} src={src} alt="" fetchPriority="high" onLoad={loaded} onError={onError} />
+    <img ref={photo} className={styles.image} style={{ objectPosition: position }}
+      src={src} alt="" fetchPriority="high" onLoad={recrop} onError={onError} />
   );
 }
 

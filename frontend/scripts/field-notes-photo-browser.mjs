@@ -62,7 +62,10 @@ async function run(mobile) {
     const portrait = path === photo("portrait") || path === photo("history2");
     let body = path === base ? plants : path === base + "/1" ? { ...fern, photoUrl: fern.latestPhotoUrl, photos: history, history: [], updates: [], watering: {}, careReminderDue: false } : null;
     if (svg) {
-      body = `<svg xmlns="http://www.w3.org/2000/svg" width="${portrait ? 450 : 820}" height="${portrait ? 800 : 460}"><rect width="100%" height="100%" fill="%s"/></svg>`.replace("%s", portrait ? "#51664e" : "#829279");
+      const leaves = portrait
+        ? '<ellipse cx="225" cy="135" rx="90" ry="66" fill="#32703d"/><ellipse cx="170" cy="205" rx="40" ry="24" fill="#508745"/><path d="M225 135v110" stroke="#315a32" stroke-width="10"/>'
+        : '<ellipse cx="695" cy="220" rx="74" ry="80" fill="#32703d"/><ellipse cx="635" cy="153" rx="30" ry="23" fill="#508745"/><path d="M695 180v144" stroke="#315a32" stroke-width="10"/>';
+      body = `<svg xmlns="http://www.w3.org/2000/svg" width="${portrait ? 450 : 820}" height="${portrait ? 800 : 460}"><rect width="100%" height="100%" fill="#e2d9cf"/>${leaves}</svg>`;
     }
     const encoded = Buffer.from(typeof body === "string" ? body : JSON.stringify(body)).toString("base64");
     void send("Fetch.fulfillRequest", {
@@ -109,22 +112,25 @@ async function run(mobile) {
   await until(`${nav} && ${select("Open journal for Fixture fern")}`);
   await js(`${nav}.click()`);
   await until(`${visibleSrc}?.getAttribute('src') === '${fern.latestPhotoUrl}' && ${visibleSrc}?.naturalHeight === 800`);
-  assert.equal(await js(`getComputedStyle(${visibleSrc}).objectFit`), "contain");
+  assert.equal(await js(`getComputedStyle(${visibleSrc}).objectFit`), "cover");
   assert.equal(await js(`${frame}.querySelector('figcaption time').dateTime`), fern.latestPhotoAt);
   assert.equal(await js(`${frame}.querySelectorAll('img').length`), 1);
   assert.equal(await js(`getComputedStyle(${select("Next plant")}).backgroundColor`), "rgba(17, 24, 16, 0.42)");
+  const crop = (axis) => `parseFloat(getComputedStyle(${visibleSrc}).objectPosition.split(" ")[${axis}])`;
+  if (!mobile) await until(`${crop(1)} < 35`);
   await until("window.__plantedFrameTimers.size === 1");
   await js("window.__plantedFrameTimers.values().next().value()");
   await until(`${visibleSrc}?.getAttribute('src') === '${cactus.latestPhotoUrl}' && ${visibleSrc}?.naturalWidth === 820`);
-  assert.equal(await js(`getComputedStyle(${visibleSrc}).objectFit`), mobile ? "contain" : "cover");
+  assert.equal(await js(`getComputedStyle(${visibleSrc}).objectFit`), "cover");
   if (mobile) {
+    await until(`${crop(0)} > 65`);
     await viewport(844, 390);
-    await until(`getComputedStyle(${visibleSrc}).objectFit === 'cover'`);
+    await until(`${crop(0)} === 50`);
   }
   if (mobile) await js(`${select("Next plant")}.click()`);
   else await js("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))");
   await until(`${visibleSrc}?.getAttribute('src') === '${fern.latestPhotoUrl}' && ${visibleSrc}?.naturalHeight === 800`);
-  assert.equal(await js(`getComputedStyle(${visibleSrc}).objectFit`), "contain");
+  await until(`${crop(1)} < 35`);
   assert.equal(requests.some((path) => path.startsWith(base + "/") || path.startsWith("/api/plants")), false);
   if (mobile) await viewport(390, 844);
   const back = select("Back to gallery");
@@ -157,7 +163,19 @@ async function run(mobile) {
   await js(`${select("Close photo viewer")}.click()`);
   await until(`!document.querySelector('dialog[open]') && document.activeElement === ${hero}`);
   assert.equal(requests.filter((path) => path.startsWith(base + "/")).every((path) => path === base + "/1"), true);
-  console.log(`${mobile ? "Phone emulation with rotation/swipe" : "Desktop"}: gallery launch, full-bleed/matte, ten-minute slide, next/wrap, Back to gallery, list-only data, dedicated album and focus restore PASS`);
+  if (!mobile) {
+    // A browser denying pixel access should still show a centered full-bleed photo.
+    await send("Page.addScriptToEvaluateOnNewDocument", { source: `
+      CanvasRenderingContext2D.prototype.getImageData = () => {
+        throw new DOMException("Pixel access denied", "SecurityError");
+      };
+    ` });
+    await send("Page.navigate", { url: route + "/frame" });
+    await until(`${visibleSrc}?.naturalHeight === 800`);
+    assert.equal(await js(`getComputedStyle(${visibleSrc}).objectPosition`), "50% 50%");
+    assert.equal(await js(`getComputedStyle(${visibleSrc}).objectFit`), "cover");
+  }
+  console.log(`${mobile ? "Phone emulation with rotation/swipe" : "Desktop"}: gallery launch, subject-aware crops, ten-minute slide, next/wrap, Back to gallery, list-only data, dedicated album and focus restore PASS`);
   await command("Target.closeTarget", { targetId });
   handlers.delete(sessionId);
 }
