@@ -415,6 +415,55 @@
   outline: 2px solid #667d5c;
   outline-offset: 1px;
 }
+.fn-identification {
+  margin-block: 8px;
+  font-size: 14px;
+}
+.fn-identification details {
+  margin-block-end: 8px;
+}
+.fn-identification summary {
+  cursor: pointer;
+  color: var(--deep);
+  font-weight: 600;
+  padding-block: 8px;
+}
+.fn-identification details > label {
+  display: block;
+  font-weight: 600;
+  margin-block: 6px;
+}
+.fn-identification textarea {
+  min-block-size: 62px;
+}
+.fn-identification-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.fn-identification-filename {
+  overflow-wrap: anywhere;
+}
+.fn-identification-candidates {
+  display: grid;
+  gap: 8px;
+  margin-block: 10px;
+  padding-inline-start: 1.4rem;
+}
+.fn-identification-candidates li {
+  border-block-start: 1px solid var(--rule);
+  padding-block-start: 8px;
+  overflow-wrap: anywhere;
+}
+.fn-identification-candidates p, .fn-identification-tip {
+  margin-block: 4px 8px;
+  color: var(--muted);
+}
+.fn-identification-rank {
+  font-size: 12px;
+  margin-inline-start: 8px;
+  color: var(--muted);
+}
 .fn-detail-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.23fr) minmax(265px, 1fr);
@@ -671,11 +720,25 @@
     letter-spacing: 0.12em;
   }
   .fn-sidebar-pane,
+  .fn-gallery-add,
   .fn-detail-nav > .fn-back {
     display: none;
   }
   .fn-mobile-brand {
     display: flex;
+  }
+  .fn-mobile-frame {
+    display: inline-grid;
+    place-items: center;
+    flex: 0 0 44px;
+    block-size: 44px;
+    margin-block: -8px;
+    margin-inline: -5px -8px;
+    border-radius: 7px;
+    color: var(--deep);
+  }
+  .fn-mobile-frame:is(:hover, :focus-visible, :active) {
+    background: var(--tab-selected-bg);
   }
   .fn-shell .fn-detail-nav {
     display: none;

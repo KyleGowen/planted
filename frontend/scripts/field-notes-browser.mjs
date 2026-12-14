@@ -155,7 +155,7 @@ async function test(mode, id, plant, width, height) {
     assert.equal(await js("document.querySelector('h1').textContent"), plant);
     await open();
     await fill("Not saved", "Not saved", "Not saved");
-    await js("document.querySelector('.fn-details-form button[type=button]').click()");
+    await js("document.querySelector('.fn-details-form .fn-actions button[type=button]').click()");
     assert.equal(await js("document.querySelector('.fn-details-form') === null"), true);
     await open();
     assert.equal(await js("document.querySelector('#fn-plant-name').value"), plant);
@@ -165,8 +165,9 @@ async function test(mode, id, plant, width, height) {
     await js("document.querySelector('.fn-details-form button[type=submit]').click()");
     await until(`document.querySelector('h1').textContent === ${JSON.stringify(updated.name)}`);
     assert.equal(await js("document.querySelector('.fn-plant-description').textContent"), updated.description);
+    const beforeReload = await js("performance.timeOrigin");
     await c("Page.reload");
-    await until(`document.querySelector('h1')?.textContent === ${JSON.stringify(updated.name)}`);
+    await until(`performance.timeOrigin !== ${beforeReload} && document.querySelector('h1')?.textContent === ${JSON.stringify(updated.name)}`);
     const after = await fetch(new URL(path, origin)).then(r => r.json());
     assert.deepEqual([after.name, after.location, after.description], [updated.name, updated.room, updated.description]);
     for (const key of ["species","photos","history"]) assert.deepEqual(after[key], before[key]);
@@ -194,35 +195,48 @@ async function test(mode, id, plant, width, height) {
   );
   assert.equal(
     await js(`(() => {
-      const sidebar = document.querySelector('.fn-sidebar a[aria-label="Frame mode"]');
+      const sidebar = document.querySelector('.fn-sidebar-pane nav');
+      const masthead = document.querySelector('.fn-mobile-brand');
       const nav = document.querySelector('.fn-gallery-mobile');
       const mobile = ${mode === "phone"};
-      const region = mobile ? nav : sidebar.closest('nav[aria-label="Plant collection"]');
-      const b = region.querySelector('a[aria-label="Frame mode"]');
-      const reminders = region.querySelector('a[aria-label="Reminders"]');
-      const hidden = mobile ? sidebar : nav;
-      const r = b?.getBoundingClientRect();
-      const single = hidden.getClientRects().length === 0 &&
-        !document.querySelector('.fn-main [aria-label="Frame mode"]') &&
-        region.querySelectorAll('[aria-label="Frame mode"]').length === 1;
-      if (!single || b?.getAttribute("href") !== "/field-notes/frame" ||
+      const frame = (mobile ? masthead : sidebar).querySelector('a[aria-label="Frame mode"]');
+      const reminders = (mobile ? nav : sidebar).querySelector('a[aria-label="Reminders"]');
+      const visibleLinks = (selector) => [...document.querySelectorAll(selector)].filter(a => a.getClientRects().length);
+      const addLinks = visibleLinks('a[href="/field-notes/add"]');
+      const r = frame?.getBoundingClientRect();
+      if (visibleLinks('a[href="/field-notes/frame"]').length !== 1 ||
+          frame?.getAttribute("href") !== "/field-notes/frame" ||
           reminders?.getAttribute("href") !== "/field-notes/reminders" ||
-          b.textContent.trim() !== 'Frame mode' || !r || r.width <= 0 ||
-          r.height < 44 || r.left < 0 || r.right > innerWidth) return false;
-      if (!mobile) return true;
+          addLinks.length !== 1 || addLinks[0].textContent.trim() !== "Add plant" ||
+          !r || r.width <= 0 || r.height < 44 || r.left < 0 || r.right > innerWidth) return false;
+      if (!mobile) return frame.textContent.trim() === 'Frame mode' && !!addLinks[0].closest('.fn-gallery-heading');
       const gallery = nav.querySelector('a[aria-current="page"]');
+      const label = masthead.querySelector('span').getBoundingClientRect();
+      const icon = frame.querySelector('svg')?.getBoundingClientRect();
       return gallery?.textContent.trim() === 'Gallery' && nav.children.length === 3 &&
+        nav.lastElementChild === addLinks[0] &&
+        frame.textContent.trim() === "" && icon?.width === 17 &&
+        r.width >= 44 && r.left >= label.right &&
+        Math.abs((r.top + r.height / 2) - (label.top + label.height / 2)) <= 1 &&
         !document.querySelector('.fn-mobile-update') &&
         Math.abs(nav.closest('.fn-mobile-dock').getBoundingClientRect().bottom - innerHeight) <= 1;
     })()`),
     true,
   );
   if (mode === "phone") {
+    await js("document.querySelector('.fn-mobile-frame').click()");
+    await until(`location.pathname === "/field-notes/frame" && !!document.querySelector('main[aria-label="Window Light frame mode"]')`);
+    await js(`document.querySelector('a[aria-label="Exit Frame Mode"]').click()`);
+    await until('location.pathname === "/field-notes" && !!document.querySelector(".fn-mobile-frame")');
+    await js(`document.querySelector('.fn-gallery-mobile a[href="/field-notes/add"]').click()`);
+    await until('location.pathname === "/field-notes/add" && document.querySelector("h1")?.textContent === "Add a plant"');
+    await js('document.querySelector(".fn-intake-back").click()');
+    await until('location.pathname === "/field-notes" && !!document.querySelector(".fn-card:last-child")');
     await js("window.scrollTo(0, document.body.scrollHeight)");
     await until("document.querySelector('.fn-card:last-child').getBoundingClientRect().bottom < document.querySelector('.fn-gallery-mobile').getBoundingClientRect().top");
     await js("window.scrollTo(0, 0)");
   }
-  console.log(`${mode} ${width}×${height}: desktop left rail or phone bottom navigation placement, no duplicate PASS`);
+  console.log(`${mode} ${width}×${height}: Frame Mode and Add plant placement and navigation PASS`);
   assert.equal(await js(`(() => {
     const arrow = document.querySelector(".fn-journal-arrow");
     const style = getComputedStyle(arrow);
@@ -595,7 +609,7 @@ async function test(mode, id, plant, width, height) {
       assert(photoRequests.every(p=>p.size>0));
       console.log(`${width}×${height}: camera-first, outlined chooser, both previews, cancel, reselect, explicit multipart Save PASS (uploads intercepted)`);
       await js("document.querySelector('.fn-gallery-mobile a').click()");
-      await until("document.querySelector('.fn-gallery-mobile a')?.getAttribute('aria-current') === 'page' && document.querySelector('h1')?.textContent === 'Plant gallery' && !document.querySelector('.fn-mobile-update') && !!document.querySelector('.fn-gallery-mobile [aria-label=\"Frame mode\"]')");
+      await until("document.querySelector('.fn-gallery-mobile a')?.getAttribute('aria-current') === 'page' && document.querySelector('h1')?.textContent === 'Plant gallery' && !document.querySelector('.fn-mobile-update') && !!document.querySelector('.fn-gallery-mobile a[href=\"/field-notes/add\"]')");
       assert.deepEqual(await tabSlots(), gallerySlots);
       console.log(`${width}×${height}: one row, unchanged tab positions, neutral/pressed/keyboard tab styles, tap focus and no overlap PASS`);
     } else {

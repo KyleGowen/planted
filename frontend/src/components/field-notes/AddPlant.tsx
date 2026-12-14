@@ -6,6 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Camera, ImagePlus, Sprout } from "lucide-react";
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { call, endpoint, fileIssue, requestId } from "@/lib/fieldNotes";
+import { PlantIdSuggestions, usePlantIdentification } from "./PlantIdentification";
 
 export function AddPlant() {
   const router = useRouter();
@@ -18,14 +19,11 @@ export function AddPlant() {
   const [location, setLocation] = useState("");
   const [note, setNote] = useState("");
   const [photoError, setPhotoError] = useState("");
-  const [speciesStatus, setSpeciesStatus] = useState("");
   const [saveError, setSaveError] = useState("");
-  const [identifying, setIdentifying] = useState(false);
   const [saving, setSaving] = useState(false);
   const photoChooser = useRef<HTMLDialogElement>(null);
   const [suggestFromTile, setSuggestFromTile] = useState(false);
-  const speciesEdited = useRef(false);
-  const identification = useRef<AbortController | null>(null);
+  const identification = usePlantIdentification();
   const receipt = useRef<string | null>(null);
   const submitLock = useRef(false);
 
@@ -34,14 +32,12 @@ export function AddPlant() {
     return () => URL.revokeObjectURL(preview);
   }, [preview]);
 
-  useEffect(() => () => identification.current?.abort(), []);
-
   function changeDetails() {
     receipt.current = null;
     setSaveError("");
   }
 
-  async function selectPhoto(event: ChangeEvent<HTMLInputElement>, suggest: boolean) {
+  function selectPhoto(event: ChangeEvent<HTMLInputElement>, suggest: boolean) {
     const next = event.target.files?.[0];
     event.target.value = "";
     if (!next) return;
@@ -50,46 +46,11 @@ export function AddPlant() {
     setPhotoError(issue ?? "");
     if (issue) return;
 
-    identification.current?.abort();
+    identification.clearResult();
     changeDetails();
     setPhoto(next);
     setPreview(URL.createObjectURL(next));
-    setIdentifying(false);
-    if (!speciesEdited.current) setSpecies("");
-    setSpeciesStatus("");
-    if (!suggest) return;
-
-    const pending = new AbortController();
-    identification.current = pending;
-    const body = new FormData();
-    body.set("photo", next);
-    setIdentifying(true);
-    setSpeciesStatus("Looking for a likely species…");
-    try {
-      const result = await call<{ species?: string; tentative: boolean }>(
-        endpoint() + "/identify",
-        { method: "POST", body, signal: pending.signal },
-      );
-      if (pending.signal.aborted) return;
-      if (speciesEdited.current) {
-        setSpeciesStatus(result.species ? `AI suggestion: ${result.species}.` : "");
-      } else if (result.species) {
-        setSpecies(result.species);
-        setUnknown(false);
-        setSpeciesStatus(
-          result.tentative
-            ? "Tentative match. Check or correct the suggested name before you save."
-            : "Suggested from your photo. Check or correct the name before you save.",
-        );
-      } else {
-        setSpeciesStatus("No clear match. Enter the species yourself or leave it unknown.");
-      }
-    } catch {
-      if (!pending.signal.aborted)
-        setSpeciesStatus("Photo identification is unavailable. Enter the species or leave it unknown.");
-    } finally {
-      if (!pending.signal.aborted) setIdentifying(false);
-    }
+    if (suggest) void identification.suggest(next);
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -100,9 +61,7 @@ export function AddPlant() {
       return;
     }
 
-    identification.current?.abort();
-    setIdentifying(false);
-    setSpeciesStatus("");
+    if (identification.identifying) identification.clearResult();
     submitLock.current = true;
     setSaving(true);
     setSaveError("");
@@ -197,15 +156,19 @@ export function AddPlant() {
           </section>
           <section className="fn-intake-details" aria-labelledby="intake-details-heading">
             <h2 id="intake-details-heading">2. Review the details</h2>
-            <label htmlFor="intake-species">Species</label>
+            <label htmlFor="intake-species">Species or plant group</label>
             <input id="intake-species" value={unknown ? "" : species} maxLength={120}
               disabled={unknown} required={!unknown} placeholder="e.g., Monstera deliciosa"
-              aria-describedby="intake-species-status"
-              onChange={(e) => { speciesEdited.current = true; changeDetails(); setSpecies(e.target.value); }} />
-            <div id="intake-species-status" role="status" className="fn-intake-hint">{speciesStatus}</div>
+              onChange={(e) => { changeDetails(); setSpecies(e.target.value); }} />
+            {photo && <PlantIdSuggestions identification={identification} photo={photo} selection={unknown ? "" : species}
+              disabled={saving} onChoose={name => {
+                changeDetails();
+                setSpecies(name);
+                setUnknown(false);
+              }} />}
             <label className="fn-intake-check">
-              <input type="checkbox" checked={unknown} onChange={(e) => {
-                speciesEdited.current = true; changeDetails(); setUnknown(e.target.checked);
+              <input id="intake-unknown" type="checkbox" checked={unknown} onChange={(e) => {
+                changeDetails(); setUnknown(e.target.checked);
               }} /> Leave species unknown
             </label>
             <label htmlFor="intake-name">Plant name {!unknown && <span>(optional)</span>}</label>
@@ -227,7 +190,6 @@ export function AddPlant() {
           <button type="submit" className="fn-intake-button" disabled={saving || !photo}>
             {saving ? "Adding plant…" : unknown ? "Add plant without a species" : "Confirm & add plant"}
           </button>
-          {identifying && <p className="fn-intake-hint">You can enter a name yourself while the suggestion loads.</p>}
         </footer>
       </form>
     </div>

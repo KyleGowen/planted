@@ -109,21 +109,38 @@ public class FieldNotes {
         return detail;
     }
 
-    Optional<Map<String,Object>> editDetails(long plant,String name,String room,String description){
-        String normalizedName=detailText(name,160,"Name");
-        if(normalizedName==null) throw new IllegalArgumentException("Enter a plant name");
-        return db.queryForList("""
+    @Transactional
+    public Optional<Map<String,Object>> editDetails(long plant, String name, String room, String description, String species) {
+        String normalizedName = detailText(name, 160, "Name");
+        if (normalizedName == null) throw new IllegalArgumentException("Enter a plant name");
+        String normalizedSpecies = detailText(species, 120, "Species");
+        var details = db.queryForList("""
             update plants set name=?,location=?,journal_description=?,updated_at=now()
             where id=? and status='ACTIVE'
-            returning name,location,journal_description as description
-            """, normalizedName,detailText(room,120,"Room"),detailText(description,4000,"Description"),plant)
+            returning name, location, journal_description as description, coalesce(species_label,species) as species, genus
+            """, normalizedName, detailText(room, 120, "Room"), detailText(description, 4000, "Description"), plant)
             .stream().findFirst();
+        // Older clients omit species. An explicit empty value clears the identification.
+        if (species != null) {
+            details.filter(row -> !Objects.equals(row.get("species"), normalizedSpecies)).ifPresent(row -> {
+                db.update("""
+                    update plants
+                    set species_label=?, field_identity_confirmed=true, species=null, genus=null,
+                        variety=null, class_name=null, taxonomic_family=null
+                    where id=?
+                    """, normalizedSpecies, plant);
+                row.put("species", normalizedSpecies);
+                row.put("genus", null);
+            });
+        }
+        return details;
     }
 
     private static String detailText(String value,int limit,String label){
         if(value==null) return null;
         String text=value.strip();
         if(text.length()>limit) throw new IllegalArgumentException(label+" must be at most "+limit+" characters");
+        if(text.indexOf('\0')>=0) throw new IllegalArgumentException(label+" contains an unsupported character");
         return text.isEmpty()?null:text;
     }
 

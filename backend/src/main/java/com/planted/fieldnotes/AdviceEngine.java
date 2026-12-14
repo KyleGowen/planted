@@ -10,4 +10,8 @@ interface AdviceEngine {
         final boolean retryable;
         Unavailable(boolean retryable) { super("Care analysis is unavailable"); this.retryable = retryable; }
     }
+
+    final class CreditBalanceExhausted extends Unavailable {
+        CreditBalanceExhausted() { super(false); }
+    }
 }

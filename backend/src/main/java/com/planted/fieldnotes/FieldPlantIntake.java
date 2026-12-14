@@ -1,5 +1,6 @@
 package com.planted.fieldnotes;
 
+import com.planted.fieldnotes.PlantIdentification.Photo;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -14,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
@@ -31,9 +33,11 @@ class FieldPlantIntake {
         this.userId = userId;
     }
 
-    PlantIdentification.Proposal identify(MultipartFile file) throws IOException {
+    PlantIdentification.Proposal identify(MultipartFile file, MultipartFile detailPhoto, String clues) throws IOException {
+        String context = text(clues, 300, "Identification clues");
         Photo photo = read(file);
-        return identification.identify(photo.bytes(), photo.mime());
+        List<Photo> photos = detailPhoto == null ? List.of(photo) : List.of(photo, read(detailPhoto));
+        return identification.identify(photos, context);
     }
 
     @Transactional
@@ -83,7 +87,6 @@ class FieldPlantIntake {
     }
 
     private record Intake(Long plant, String fingerprint) {}
-    record Photo(byte[] bytes, String mime) {}
 
     static Photo read(MultipartFile file) throws IOException {
         if (file == null || file.isEmpty()) throw new IllegalArgumentException("Choose a plant photo.");

@@ -1,10 +1,23 @@
-# Planted
+# Planted Field Notes
 
-An async-first plant tracking application. Upload photos of your plants, get AI-powered species identification and care guidance, and track watering, fertilizing, and pruning history over time.
+A private plant gallery and care journal for desktop and phone. Add photos and observations, set care reminders, ask for plant identification suggestions, and display the gallery in Frame Mode.
+
+## Start Planted
+
+Run this from the repository root with Docker Compose V2.
+
+```sh
+docker compose -f compose.field-notes.yml up --build -d --wait
+```
+
+Open [Field Notes](http://127.0.0.1:23010/field-notes). For phone access on your home network, set `PLANTED_BIND_ADDRESS` to the host's private Wi-Fi address. If Planted is already installed, reuse its Compose project name, environment file, and overrides so it opens the existing library.
+
+- [How to use Field Notes](docs/rebuild/field-notes-release.md)
+- [Local operation, backups, and restore verification](docs/rebuild/local-operations.md)
 
 ---
 
-## Architecture Overview
+## Legacy API architecture reference
 
 ```
 ┌─────────────────────┐   dev: same host   ┌─────────────────────────┐
@@ -62,17 +75,13 @@ GET /api/plants/{id} → serve from plant_bio_sections cache;
 
 ---
 
-## Field Notes one-command setup
-
-Use the [Field Notes local operations guide](docs/rebuild/local-operations.md) for the isolated Docker Compose stack, home-network access, automatic backups, and a disposable restore rehearsal. The instructions below describe the legacy development stack.
-
-## Local Development Setup
+## Legacy source development
 
 ### Prerequisites
 
 - Docker Desktop
-- Java 21
-- Node.js 18+
+- Java 17
+- Node.js 22
 - Maven
 
 ### 1. Start PostgreSQL
@@ -109,7 +118,7 @@ The frontend starts on `http://localhost:3000`.
 
 ---
 
-## LAN development (phones / other machines on Wi‑Fi)
+## Legacy source development on Wi‑Fi
 
 Use this when you open the UI from another device on the same private network (no router WAN port forwarding — that would expose the app to the internet).
 

@@ -1,6 +1,10 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Planted frontend
 
-## Getting Started
+The app opens at `/field-notes`. The phone gallery puts **Add plant** in the bottom bar and opens Frame Mode from the frame icon beside **Field Notes**. The desktop gallery uses the sidebar for Frame Mode.
+
+Start the full app from the repository root with `docker compose -f compose.field-notes.yml up --build -d --wait`. Field Notes opens on port 23010. For LAN access and an existing installation's Compose settings, use the [local operations guide](../docs/rebuild/local-operations.md).
+
+## Source development
 
 First, run the development server:
 
@@ -14,7 +18,7 @@ pnpm dev
 bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [Field Notes](http://localhost:3000/field-notes).
 
 ### Access from other devices on your home network (LAN)
 
@@ -22,7 +26,7 @@ Stay on **HTTP** on the LAN (`http://<IP>:3000`). Do **not** open WAN port forwa
 
 1. Start Spring on the dev machine (`backend`, `local` profile). Postgres is expected on **`localhost:5434`** (see repo root `docker-compose.yml`).
 2. Run **`npm run dev:lan`** here (same as `next dev --hostname 0.0.0.0`).
-3. **API + local images:** The UI uses **same-origin** URLs under **`/api`** and **`/images`**. `next.config.ts` rewrites those (in development only) to **`http://127.0.0.1:8080`**. Override the upstream with **`PLANTED_API_PROXY_ORIGIN`** if Spring is not on loopback:8080.
+3. **API and local images.** The UI uses same-origin URLs under `/api` and `/images`. `next.config.ts` proxies those to `http://127.0.0.1:8080` in development. Set `PLANTED_API_PROXY_ORIGIN` to use a different Spring address or to enable this proxy in a production build.
 4. **`NEXT_PUBLIC_API_URL`:** Leave **unset** in normal local/LAN dev so `src/lib/api.ts` uses relative `/api` and the proxy. Set it when the built UI must call a specific API origin (e.g. production). If you ever pointed this at an old LAN IP, phones on the new subnet will fail until you remove or update it (see **`.env.local.example`**).
 5. **Next.js 16** restricts cross-origin access to some dev internals. This repo fills **`allowedDevOrigins`** from private IPv4 addresses at dev-server startup. Add more with **`PLANTED_DEV_EXTRA_ORIGINS`** (comma-separated `host` or `host:port` values, per Next docs).
 6. On another device: open **`http://<DEV_MACHINE_LAN_IP>:3000`**. Use **`../scripts/planted-lan-dev.sh`** for the IP (default-route interface first; **`PLANTED_LAN_IP=...`** if your Mac has multiple private subnets).

@@ -277,7 +277,10 @@ async function runIntakeTile() {
     window.fetch = (path, init) => {
       if (String(path).endsWith("/identify")) {
         window.intakeIdentifyCount++;
-        return Promise.resolve(new Response(JSON.stringify({species:"Fixture species",tentative:true})));
+        return Promise.resolve(new Response(JSON.stringify({
+          candidates: [{name:"Fixture species", rank:"SPECIES", distinguishingFeature:"Look at the leaf shape."}],
+          tentative: true,
+        })));
       }
       return nativeFetch(path, init);
     };
@@ -325,8 +328,12 @@ async function runIntakeTile() {
   await until(dialog);
   await js(`${dialog}.querySelector('input[type="checkbox"]').click()`);
   await choose(files);
-  await until(`!${dialog} && ${draft}?.src !== ${JSON.stringify(source)} && document.querySelector('#intake-species').value === "Fixture species"`);
+  const suggestion = "document.querySelector('[aria-label=\"Use Fixture species\"]')";
+  await until(`!${dialog} && ${draft}?.naturalWidth === 1 && ${draft}.src !== ${JSON.stringify(source)} && ${suggestion}`);
   assert.equal(await js("window.intakeIdentifyCount"), 1);
+  assert.equal(await js("document.querySelector('#intake-species').value"), "");
+  await js(`${suggestion}.click()`);
+  await until(`document.querySelector('#intake-species')?.value === "Fixture species"`);
   console.log("Mobile Add Plant tile: camera input, file input, cancel, draft preview, and optional identification PASS");
   await command("Target.closeTarget", { targetId });
 }

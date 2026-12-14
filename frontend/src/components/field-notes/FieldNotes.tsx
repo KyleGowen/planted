@@ -38,6 +38,7 @@ import {
 } from "@/lib/fieldNotes";
 import { plantImageSrc } from "@/lib/plantMediaUrl";
 import { HistoricalPhotoViewer } from "./HistoricalPhotoViewer";
+import { PlantIdSuggestions, usePlantIdentification } from "./PlantIdentification";
 
 const catalogKey = ["field-notes", "plants"];
 const archiveKey = ["field-notes", "archived-plants"];
@@ -624,24 +625,32 @@ function PlantDetailsEditor({ plant }: { plant: PlantJournal }) {
   const qc = useQueryClient();
   const trigger = useRef<HTMLButtonElement>(null);
   const lock = useRef(false);
+  const identification = usePlantIdentification();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [room, setRoom] = useState("");
   const [description, setDescription] = useState("");
+  const [speciesEdit, setSpeciesEdit] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const savedPhoto = [plant.latestPhotoUrl, plant.photoUrl].map(plantImageSrc).find(src =>
+    src.startsWith("/images/") || src.startsWith("/api/field-notes/photos/") ||
+    src.startsWith("/api/field-notes/creation-photos/"),
+  );
 
   function start() {
     setName(plant.name ?? "");
     setRoom(plant.location ?? "");
     setDescription(plant.description ?? "");
+    setSpeciesEdit(null);
     setNotice("");
     setError("");
     setOpen(true);
   }
 
   function close() {
+    identification.reset();
     setOpen(false);
     trigger.current?.focus();
   }
@@ -657,14 +666,15 @@ function PlantDetailsEditor({ plant }: { plant: PlantJournal }) {
     setSaving(true);
     setError("");
     try {
-      const updated = await call<Pick<PlantJournal, "name" | "location" | "description">>(endpoint(plant.id) + "/details", {
+      const updated = await call<Pick<PlantJournal, "name" | "location" | "description" | "species" | "genus">>(endpoint(plant.id) + "/details", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, room, description }),
+        body: JSON.stringify({ name, room, description, species: speciesEdit ?? undefined }),
       });
       await qc.cancelQueries({ queryKey: detailKey(plant.id) });
       qc.setQueryData<PlantJournal>(detailKey(plant.id), current => current && {
         ...current, name: updated.name, location: updated.location ?? null, description: updated.description ?? null,
+        species: updated.species ?? null, genus: updated.genus ?? null,
       });
       void qc.invalidateQueries({ queryKey: catalogKey });
       void qc.invalidateQueries({ queryKey: ["field-notes", "reminders"] });
@@ -694,6 +704,11 @@ function PlantDetailsEditor({ plant }: { plant: PlantJournal }) {
           <label htmlFor="fn-plant-name">Name</label>
           <input className="fn-details-input" id="fn-plant-name" value={name} maxLength={160} required
             disabled={saving} onChange={event => setName(event.target.value)} />
+          <label htmlFor="fn-plant-species">Species or plant group</label>
+          <input className="fn-details-input" id="fn-plant-species" value={speciesEdit ?? plant.species ?? ""}
+            maxLength={120} placeholder="Unknown" disabled={saving} onChange={event => setSpeciesEdit(event.target.value)} />
+          <PlantIdSuggestions identification={identification} photo={savedPhoto ?? null}
+            selection={speciesEdit ?? plant.species ?? ""} disabled={saving} onChoose={setSpeciesEdit} />
           <label htmlFor="fn-plant-room">Room</label>
           <input className="fn-details-input" id="fn-plant-room" value={room} maxLength={120}
             disabled={saving} onChange={event => setRoom(event.target.value)} />
@@ -784,11 +799,7 @@ function Detail({ id }: { id: number }) {
       <header className="fn-heading fn-detail-heading">
         <p className="fn-key">{data.location || "At home"} · Plant journal</p>
         <h1>{plantLabel(data)}</h1>
-        {data.species && (
-          <p>
-            <i>{data.species}</i>
-          </p>
-        )}
+        <p>{data.species ? <i>{data.species}</i> : "Species unknown"}</p>
         <PlantDetailsEditor key={id} plant={data} />
       </header>
       <div className="fn-detail-grid">
@@ -927,9 +938,9 @@ function MobileGalleryNav({ section }: { section: FieldNotesSection }) {
         <span>Reminders</span>
       </Link>
       {section === "gallery" ? (
-        <Link href="/field-notes/frame" aria-label="Frame mode">
-          <ImageIcon aria-hidden="true" size={19} />
-          <span>Frame mode</span>
+        <Link href="/field-notes/add">
+          <Plus aria-hidden="true" size={19} />
+          <span>Add plant</span>
         </Link>
       ) : section === "journal" ? (
         <button
@@ -996,6 +1007,11 @@ export function FieldNotes({
           <div className="fn-brand fn-mobile-brand">
             <Sprout aria-hidden size={27} strokeWidth={1.5} />
             Planted<span>Field Notes</span>
+            {section === "gallery" && (
+              <Link className="fn-mobile-frame" href="/field-notes/frame" aria-label="Frame mode">
+                <ImageIcon size={17} aria-hidden="true" />
+              </Link>
+            )}
           </div>
           <div className="fn-sidebar-pane" id="fn-sidebar-pane" hidden={collapsed}>
             <Link className="fn-brand" href="/field-notes">

@@ -64,14 +64,38 @@ export function requestId(): string {
 }
 export const endpoint = (id?: number) =>
   "/api/field-notes/plants" + (id === undefined ? "" : `/${id}`);
+
+export class FieldNotesRequestError extends Error {
+  constructor(readonly status: number) {
+    super(`Request failed (${status})`);
+  }
+}
+
 export async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, { cache: "no-store", ...init });
-  if (!res.ok) throw new Error(`Request failed (${res.status})`);
+  if (!res.ok) throw new FieldNotesRequestError(res.status);
   if (res.status === 204) return undefined as T;
   const txt = await res.text();
   return (txt ? JSON.parse(txt) : undefined) as T;
 }
-export function fileIssue(file: File): string | null {
+export interface PlantCandidate {
+  name: string;
+  rank: "SPECIES" | "GENUS" | "FAMILY";
+  distinguishingFeature: string;
+}
+export interface PlantIdentification {
+  candidates: PlantCandidate[];
+  tentative: boolean;
+  nextPhoto?: string | null;
+}
+export function identifyPlant(photo: Blob, detailPhoto: File | null, clues: string, signal: AbortSignal) {
+  const body = new FormData();
+  body.set("photo", photo);
+  if (detailPhoto) body.set("detailPhoto", detailPhoto);
+  if (clues.trim()) body.set("clues", clues.trim());
+  return call<PlantIdentification>(endpoint() + "/identify", { method: "POST", body, signal });
+}
+export function fileIssue(file: Blob): string | null {
   if (!["image/jpeg", "image/png"].includes(file.type))
     return "Choose a JPEG or PNG photo.";
   if (file.size > 8 * 1024 * 1024) return "Choose a photo smaller than 8 MB.";

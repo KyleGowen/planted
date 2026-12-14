@@ -5,10 +5,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.planted.service.UserSettingsService;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.*;
+import com.planted.fieldnotes.PlantIdentification.Photo;
 
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -36,8 +38,10 @@ class OpenAiAdviceContractTest {
                 requests.incrementAndGet();
                 authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
                 input.set(json.readTree(exchange.getRequestBody()));
-                var output = json.writeValueAsBytes(Map.of("choices", List.of(Map.of(
-                    "finish_reason", "stop", "message", Map.of("content", completion.get())))));
+                var output = status.get() == 200
+                    ? json.writeValueAsBytes(Map.of("choices", List.of(Map.of(
+                        "finish_reason", "stop", "message", Map.of("content", completion.get())))))
+                    : completion.get().getBytes(StandardCharsets.UTF_8);
                 exchange.sendResponseHeaders(status.get(), output.length);
                 exchange.getResponseBody().write(output);
             } finally {
@@ -78,18 +82,42 @@ class OpenAiAdviceContractTest {
         assertThat(input.get().at("/messages/1/content").size()).isEqualTo(1);
     }
 
-    @Test void identifiesPhotoWithoutAnyExistingPlantOrHistory() {
+    @Test void ranksCandidatesUsingBothPhotosAndOnlyTheSuppliedClues() {
         completion.set("""
-            {"species":"Monstera deliciosa","tentative":true}
+            {"tentative":true,"nextPhoto":"Show where the leaf joins the stem.","candidates":[
+              {"name":"Monstera deliciosa","rank":"SPECIES","distinguishingFeature":"Look for splits along the leaf edge."},
+              {"name":"Monstera","rank":"GENUS","distinguishingFeature":"Compare the shape and placement of the leaf holes."},
+              {"name":"Philodendron","rank":"GENUS","distinguishingFeature":"Check how the new leaf emerges."}
+            ]}
             """);
-        assertThat(adapter.identify(new byte[]{9}, "image/jpeg"))
-            .isEqualTo(new PlantIdentification.Proposal("Monstera deliciosa", true));
-        assertThat(input.get().at("/response_format/json_schema/name").asText()).isEqualTo("plant_identification");
-        assertThat(input.get().at("/messages/1/content/0/text").asText()).doesNotContain("Existing plant", "owner");
+        var result = adapter.identify(List.of(new Photo(new byte[]{9}, "image/jpeg"),
+            new Photo(new byte[]{1, 2, 3}, "image/png")), "A climbing houseplant with oval holes");
+        assertThat(result.candidates()).extracting(PlantIdentification.Candidate::name)
+            .containsExactly("Monstera deliciosa", "Monstera", "Philodendron");
+        assertThat(result.tentative()).isTrue();
+        assertThat(result.nextPhoto()).contains("joins the stem");
+        assertThat(result.singleSpecies()).isNull();
+        var payload = input.get();
+        assertThat(payload.at("/response_format/json_schema/name").asText()).isEqualTo("plant_identification");
+        assertThat(payload.at("/messages/1/content/0/text").asText())
+            .contains("A climbing houseplant with oval holes").doesNotContain("Existing plant", "owner");
+        assertThat(payload.at("/messages/1/content/1/image_url/url").asText()).isEqualTo("data:image/jpeg;base64,CQ==");
+        assertThat(payload.at("/messages/1/content/2/image_url/url").asText()).isEqualTo("data:image/png;base64,AQID");
+    }
+
+    @Test void retainsNoMatchAndDoesNotTurnABroadIdentificationIntoASpecies() {
+        var photos = List.of(new Photo(new byte[]{9}, "image/jpeg"));
         completion.set("""
-            {"species":null,"tentative":true}
+            {"candidates":[],"tentative":true,"nextPhoto":"Take a clear photo of one plant."}
             """);
-        assertThat(adapter.identify(new byte[]{9}, "image/jpeg")).isEqualTo(new PlantIdentification.Proposal(null, true));
+        assertThat(adapter.identify(photos, null).candidates()).isEmpty();
+        completion.set("""
+            {"candidates":[{"name":"Monstera","rank":"GENUS","distinguishingFeature":"Look at the leaf shape."}],
+             "tentative":false,"nextPhoto":null}
+            """);
+        var broad = adapter.identify(photos, null);
+        assertThat(broad.tentative()).isTrue();
+        assertThat(broad.singleSpecies()).isNull();
     }
 
     @Test void detectsInvalidProviderOutputAndDoesNotTurnItIntoAnAction() {
@@ -103,11 +131,21 @@ class OpenAiAdviceContractTest {
     @Test void handlesThrottlingAndMissingCredentialSeparately() {
         completion.set("{}");
         status.set(429);
-        assertThatThrownBy(() -> adapter.identify(new byte[]{9}, "image/jpeg"))
+        assertThatThrownBy(() -> adapter.identify(List.of(new Photo(new byte[]{9}, "image/jpeg")), null))
             .isInstanceOfSatisfying(AdviceEngine.Unavailable.class, error -> assertThat(error.retryable).isTrue());
         when(settings.getEffectiveOpenAiApiKey()).thenReturn("");
         assertThatThrownBy(() -> adapter.suggest("", "Fixture", null, null))
             .isInstanceOfSatisfying(AdviceEngine.Unavailable.class, error -> assertThat(error.retryable).isFalse());
         assertThat(requests.get()).isEqualTo(1);
+    }
+
+    @Test void treatsAnEmptyCreditBalanceAsNonRetryable() {
+        completion.set("""
+            {"error":{"type":"insufficient_quota","code":"credit_balance_exhausted"}}
+            """);
+        status.set(429);
+        assertThatThrownBy(() -> adapter.identify(List.of(new Photo(new byte[]{9}, "image/jpeg")), null))
+            .isInstanceOfSatisfying(AdviceEngine.CreditBalanceExhausted.class,
+                error -> assertThat(error.retryable).isFalse());
     }
 }

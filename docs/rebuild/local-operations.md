@@ -1,10 +1,10 @@
 # Field Notes local operations
 
-The legacy `docker-compose.yml` and original checkout are untouched. The Field Notes stack uses `compose.field-notes.yml`, its own project name and named data volumes, and the same backend API on desktop and phone. Deploying it against the household data is a separate cutover, not part of a rehearsal.
+Planted runs on `compose.field-notes.yml`. The Compose project name selects the named database and image volumes. Desktop and phone use the same app and data.
 
-## Start or stop the isolated local stack
+## Start or stop Planted
 
-On a machine with Docker and Compose V2, from the worktree:
+For a fresh local installation, run this from the repository root with Docker Compose V2.
 
 ```sh
 docker compose -f compose.field-notes.yml up --build -d --wait
@@ -12,7 +12,9 @@ docker compose -f compose.field-notes.yml up --build -d --wait
 
 Open **http://127.0.0.1:23010/field-notes**. To share it on a trusted home network, set `PLANTED_BIND_ADDRESS` to that host's private Wi-Fi IPv4 address before starting Compose. Use that address and port on the other device. Choose `PLANTED_WEB_PORT` if the default conflicts. Never forward the port through the router or use a public interface: this is a household app without logins. Database and backend ports are never published. Phone keyboard dictation works through the note field. These defaults do not install a local HTTPS certificate or implement a microphone input.
 
-A fresh Compose project starts empty. It does **not** adopt the legacy database, images, or seeded preview. Keep the checked-out worktree and external backup directory separate from the old application. Keep DB credentials stable once initialized; use a protected local `.env` to set `PLANTED_DATABASE_PASSWORD` and optionally `OPENAI_API_KEY`. Running without an AI key does not prevent factual care logging. The legacy in-app key setting can take precedence. External weather lookups are opt-in for this stack and remain off during rehearsal. There is no host cron/start-at-login registration. To stop the stack while retaining its data:
+A fresh Compose project starts with an empty library. For an existing installation, pass the same project name with `-p`, the same protected `--env-file`, and the same override files on every Compose command. This reuses the database, images, and backup destination when the checkout moves. Keep `PLANTED_DATABASE_PASSWORD` stable after initialization. Set `OPENAI_API_KEY` for suggestions, or set the in-app key from Settings. Care logging works without an AI key. External weather lookups are opt-in.
+
+Use this command to stop the default project and retain its data.
 
 ```sh
 docker compose -f compose.field-notes.yml down

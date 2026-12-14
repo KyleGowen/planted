@@ -36,6 +36,8 @@ function privateLanDevOrigins(): string[] {
 }
 
 const nextConfig: NextConfig = {
+  // Plant ID can send two photos (up to 8 MB each) to the local API.
+  experimental: { proxyClientMaxBodySize: "17mb", proxyTimeout: 45_000 },
   ...(isDev ? { allowedDevOrigins: privateLanDevOrigins() } : {}),
   async rewrites() {
     if (!isDev && !process.env.PLANTED_API_PROXY_ORIGIN) {

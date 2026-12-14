@@ -21,9 +21,14 @@ class FieldPlantIntakeController {
     }
 
     @PostMapping(value = "/plants/identify", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    ResponseEntity<?> identify(@RequestParam MultipartFile photo) throws IOException {
+    ResponseEntity<?> identify(@RequestParam MultipartFile photo,
+            @RequestParam(required = false) MultipartFile detailPhoto,
+            @RequestParam(required = false) String clues) throws IOException {
         try {
-            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(intake.identify(photo));
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(intake.identify(photo, detailPhoto, clues));
+        } catch (AdviceEngine.CreditBalanceExhausted e) {
+            return ResponseEntity.status(HttpStatus.PAYMENT_REQUIRED).cacheControl(CacheControl.noStore())
+                    .body(Map.of("error", "The OpenAI API credit balance is empty. Add credits to resume suggestions."));
         } catch (AdviceEngine.Unavailable e) {
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).cacheControl(CacheControl.noStore())
                     .body(Map.of("error", "Photo identification isn't available. You can enter the species yourself."));

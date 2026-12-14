@@ -75,37 +75,46 @@ async function run(phone) {
       return result.value;
     });
   const click = (selector) => result(`document.querySelector(${JSON.stringify(selector)}).click()`);
+  const clickButton = (text) => result(`[...document.querySelectorAll("button")].find(
+    (button) => button.textContent.trim() === ${JSON.stringify(text)}
+  ).click()`);
   const fill = (selector, value) => result(`(() => {
     const e = document.querySelector(${JSON.stringify(selector)});
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), "value")
       .set.call(e, ${JSON.stringify(value)});
     e.dispatchEvent(new Event("input", { bubbles: true }));
   })()`);
+  const chooseFile = async (selector) => {
+    const { root } = await c("DOM.getDocument", { depth: -1 });
+    const { nodeId } = await c("DOM.querySelector", { nodeId: root.nodeId, selector });
+    await c("DOM.setFileInputFiles", { nodeId, files: [photo] });
+  };
+  const candidateNames = () => result(`[...document.querySelectorAll(".fn-identification-candidates strong")]
+    .map((candidate) => candidate.textContent)`);
   const { width, height } = phone ? { width: 390, height: 844 } : { width: 1440, height: 1000 };
   await c("Page.enable", {});
   await c("Runtime.enable", {});
   await c("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: phone });
   await c("Page.navigate", { url: new URL("/field-notes", origin).href });
-  await ready(() => result(`Boolean(document.querySelector('a[href="/field-notes/add"]'))`), "add link on gallery");
-  await click('a[href="/field-notes/add"]');
+  const addLink = phone ? '.fn-gallery-mobile a[href="/field-notes/add"]' : '.fn-gallery-add';
+  await ready(() => result(`Boolean(document.querySelector(${JSON.stringify(addLink)})?.getClientRects().length)`), "visible Add plant link");
+  await click(addLink);
   await ready(() => result('document.querySelector("h1")?.textContent === "Add a plant"'), "intake");
   assert(await result("document.documentElement.scrollWidth <= window.innerWidth"));
 
-  const { root } = await c("DOM.getDocument", { depth: -1 });
-  const filePicker = phone ? ".fn-intake-secondary input" : ".fn-intake-photo-options label:first-child input";
-  const { nodeId } = await c("DOM.querySelector", { nodeId: root.nodeId, selector: filePicker });
-  await c("DOM.setFileInputFiles", { nodeId, files: [photo] });
+  await chooseFile(".fn-intake-photo > .fn-intake-photo-options .fn-intake-secondary input");
   await ready(() => result('Boolean(document.querySelector(".fn-intake-preview img"))'), "photo preview");
   const name = phone ? "Fixture unknown phone" : "Fixture corrected desktop";
   if (phone) {
     assert.equal(await result('document.querySelector("#intake-species").value'), "");
-    await click(".fn-intake-check input");
+    await click("#intake-unknown");
   } else {
-    const shown = await ready(() => result(
-      'document.querySelector("#intake-species").value || (document.querySelector("#intake-species-status").textContent.includes("unavailable") && document.querySelector("#intake-species-status").textContent)'
-    ), "AI proposal");
-    assert.equal(shown, "Monstera deliciosa");
-    assert.equal((await list()).some((p) => p.species === "Monstera deliciosa" && p.name === name), false);
+    await clickButton("Suggest species from photo");
+    await ready(() => result('document.querySelector(".fn-identification-candidates") !== null'), "ranked plant suggestions");
+    assert.deepEqual(await candidateNames(), ["Monstera deliciosa", "Monstera adansonii", "Philodendron"]);
+    assert.equal(await result('document.querySelector("#intake-species").value'), "");
+    await click('[aria-label="Use Philodendron"]');
+    assert.equal(await result('document.querySelector("#intake-species").value'), "Philodendron");
     await fill("#intake-species", "Corrected fixture species");
   }
   await fill("#intake-name", name);
@@ -113,7 +122,9 @@ async function run(phone) {
   await fill("#intake-note", "First fixture observation");
   await click(".fn-intake-footer button");
   const plantPath = await ready(() => result('/^\\/field-notes\\/\\d+$/.test(location.pathname) && location.pathname'), "redirect to journal");
-  const detail = await fetch(api.href + "/" + plantPath.split("/").at(-1)).then((r) => r.json());
+  const detailUrl = api.href + "/" + plantPath.split("/").at(-1);
+  const readDetail = () => fetch(detailUrl).then((r) => r.json());
+  const detail = await readDetail();
   assert.equal(detail.name, name);
   assert.equal(detail.species ?? null, phone ? null : "Corrected fixture species");
   assert.equal(detail.history[0].note, "First fixture observation");
@@ -121,12 +132,61 @@ async function run(phone) {
   const media = await fetch(new URL(detail.photoUrl, origin));
   assert.equal(media.headers.get("content-type"), "image/png");
   assert.deepEqual(Buffer.from(await media.arrayBuffer()), png);
+  if (phone) {
+    await ready(() => result('document.querySelector(".fn-detail-heading")?.textContent.includes("Species unknown")'), "unknown species in journal");
+    await click(".fn-plant-details button");
+    await clickButton("Suggest species from photo");
+    await ready(() => result('document.querySelector(".fn-identification-candidates") !== null'), "saved photo proposals");
+    assert.deepEqual(await candidateNames(), ["Monstera deliciosa", "Monstera adansonii", "Philodendron"]);
+    assert.equal((await readDetail()).species ?? null, null);
+
+    await click(".fn-identification summary");
+    await fill(".fn-identification textarea", "[fixture:no-match]");
+    await clickButton("Try identification again");
+    await ready(() => result('document.querySelector(".fn-identification-tip")?.textContent.includes("Photograph a leaf")'), "next photo guidance when there is no reliable match");
+    assert.deepEqual(await candidateNames(), []);
+
+    await fill(".fn-identification textarea", "[fixture:two-views]");
+    await chooseFile('.fn-identification input[type="file"]:not([capture])');
+    await ready(() => result('document.querySelector(".fn-identification-filename")?.textContent'), "detail photo");
+    await clickButton("Try identification again");
+    await ready(() => result('document.querySelector(".fn-identification [role=status]")?.textContent === "Likely match"'), "refined result from two photos and clues");
+    assert.deepEqual(await candidateNames(), ["Monstera adansonii"]);
+    await click('[aria-label="Use Monstera adansonii"]');
+    assert.equal(await result('document.querySelector("#fn-plant-species").value'), "Monstera adansonii");
+    assert.equal((await readDetail()).species ?? null, null);
+    await fill(".fn-identification textarea", "[fixture:credits-exhausted]");
+    await clickButton("Try identification again");
+    await ready(() => result('document.querySelector(".fn-identification [role=alert]")?.textContent.includes("credit balance is empty")'), "depleted credit explanation");
+    assert.equal(await result('document.querySelector("#fn-plant-species").value'), "Monstera adansonii");
+    assert.equal((await readDetail()).species ?? null, null);
+    await fill("#fn-plant-species", "Corrected saved species");
+    await clickButton("Save details");
+    await ready(() => result('document.querySelector(".fn-detail-heading i")?.textContent === "Corrected saved species"'), "updated journal species");
+    const saved = await readDetail();
+    assert.equal(saved.species, "Corrected saved species");
+    assert.equal((await list()).find((p) => p.id === saved.id).species, saved.species);
+    assert.equal(saved.name, detail.name);
+    assert.equal(saved.location, detail.location);
+    assert.equal(saved.latestPhotoUrl, detail.latestPhotoUrl);
+    assert.deepEqual(saved.history, detail.history);
+    const updateDetails = (fields) => fetch(detailUrl + "/details", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: saved.name, room: saved.location, ...fields }),
+    });
+    assert.equal((await updateDetails({ species: "x".repeat(121) })).status, 400);
+    assert.equal((await (await updateDetails({ description: "An older client can still edit." })).json()).species, saved.species);
+    assert.equal((await (await updateDetails({ species: " " })).json()).species ?? null, null);
+    assert.equal((await readDetail()).species ?? null, null);
+  }
   await cmd("Target.closeTarget", { targetId });
 }
 try {
   const proposalProbe = await post({}, new URL(api.href + "/identify"));
   assert.equal(proposalProbe.status, 200, await proposalProbe.clone().text());
-  assert.equal((await proposalProbe.json()).species, "Monstera deliciosa");
+  assert.deepEqual((await proposalProbe.json()).candidates.map(candidate => candidate.name),
+    ["Monstera deliciosa", "Monstera adansonii", "Philodendron"]);
   await run(false);
   await run(true);
   assert.equal((await list()).length, initialCount + 2);
@@ -149,7 +209,7 @@ try {
   }, "update is published without changing confirmed species");
   assert.equal(detail.species, "Test species");
   assert.equal(detail.history[0].suggestionKind, "SOIL");
-  console.log("PASS desktop photo suggestion + correction, phone manual intake, original media/history, replay safety, care suggestion, and fixed identity");
+  console.log("PASS ranked photo suggestions, retry with two views and clues, no-match guidance, manual correction, original media/history, replay safety, and care suggestion");
 } finally {
   clearTimeout(timeout);
   ch.kill("SIGTERM");
