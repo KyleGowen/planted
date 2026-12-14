@@ -83,11 +83,33 @@
   cursor: pointer;
 }
 .control:is(:hover, :focus-visible) { background: rgb(17 24 16 / 72%); }
-.exit {
+.toolbar {
+  position: absolute;
   inset-block-start: max(clamp(14px, 2.4vw, 36px), env(safe-area-inset-top));
+  inset-inline-end: max(clamp(14px, 2.4vw, 36px), env(safe-area-inset-right));
+  display: flex;
+  gap: 8px;
+}
+.toolbar .control {
+  position: static;
   inline-size: 44px;
   block-size: 44px;
   text-decoration: none;
+}
+.frame:fullscreen .toolbar .control:not(:hover, :focus-visible) {
+  opacity: .22;
+}
+.fullscreenStatus {
+  position: absolute;
+  inset-block-start: calc(100% + 8px);
+  inset-inline-end: 0;
+  inline-size: max-content;
+  max-inline-size: 80vw;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: #20271f;
+  font-size: 14px;
 }
 .next, .previous { inset-block-start: 50%; transform: translateY(-50%); }
 .previous {

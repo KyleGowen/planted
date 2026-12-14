@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Maximize, Minimize, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { call, endpoint, type Specimen } from "@/lib/fieldNotes";
 import { advanceFrame, frameSlides, FRAME_DURATION_MS, photoDate } from "./photoDecks";
@@ -109,6 +109,9 @@ function FramePhoto({ src, onError, onDimensions, paired }: {
 
 export function WindowLight() {
   const router = useRouter();
+  const frame = useRef<HTMLElement>(null);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [fullscreenError, setFullscreenError] = useState(false);
   const [index, setIndex] = useState(0);
   const wide = useSyncExternalStore(subscribeToWide, wideSnapshot, serverWideSnapshot);
   const [ratios, setRatios] = useState<ReadonlyMap<string, number>>(new Map());
@@ -158,6 +161,31 @@ export function WindowLight() {
   }, [moveable, single?.id, single?.src, nextSlot]);
 
   useEffect(() => {
+    function handleFullscreenChange() {
+      setFullscreen(document.fullscreenElement === frame.current);
+    }
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+    return () => document.removeEventListener("fullscreenchange", handleFullscreenChange);
+  }, []);
+
+  async function enterFullscreen() {
+    const element = frame.current;
+    if (!element) return;
+    setFullscreenError(false);
+    try {
+      await element.requestFullscreen();
+    } catch {
+      setFullscreenError(true);
+    }
+  }
+
+  const exitFullscreen = useCallback(() => {
+    if (document.fullscreenElement === frame.current) {
+      void document.exitFullscreen().catch(() => {});
+    }
+  }, []);
+
+  useEffect(() => {
     function handleKey(event: KeyboardEvent) {
       if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
       if (event.key === "ArrowRight" && moveable) {
@@ -166,13 +194,18 @@ export function WindowLight() {
       } else if (event.key === "ArrowLeft" && moveable) {
         event.preventDefault();
         setIndex(previousSlot);
-      } else if (event.key === "Escape") {
-        router.replace("/field-notes");
+      } else if (event.key === "Escape" && !event.repeat) {
+        if (fullscreen || document.fullscreenElement === frame.current) {
+          event.preventDefault();
+          exitFullscreen();
+        } else {
+          router.replace("/field-notes");
+        }
       }
     }
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [moveable, nextSlot, previousSlot, router]);
+  }, [exitFullscreen, fullscreen, moveable, nextSlot, previousSlot, router]);
 
   const message = catalog.isPending
     ? "Opening frame mode…"
@@ -181,7 +214,13 @@ export function WindowLight() {
       : candidates.length ? "These photos didn’t load." : "Add a plant photo to start frame mode.";
 
   return (
-    <main id="journal-content" className={styles.frame} aria-label="Window Light frame mode">
+    <main ref={frame} id="journal-content" className={styles.frame} aria-label="Window Light frame mode"
+      onClickCapture={event => {
+        if (document.fullscreenElement !== frame.current) return;
+        event.preventDefault();
+        event.stopPropagation();
+        exitFullscreen();
+      }}>
       {visible.length ? (
         <div className={paired ? styles.photoPair : styles.singlePhoto}
           style={paired ? { "--first-column": `${100 * pairedColumnShare(ratios.get(first.src) ?? 0, ratios.get(second.src) ?? 0)}%` } as CSSProperties : undefined}>
@@ -205,7 +244,7 @@ export function WindowLight() {
       ) : (
         <div className={styles.message}>
           <p role="status">{message}</p>
-          {(catalog.isError || candidates.length > 0) && (
+          {!fullscreen && (catalog.isError || candidates.length > 0) && (
             <button className={styles.retry} type="button" onClick={() => {
               setIndex(0);
               setUnavailable(new Set());
@@ -215,11 +254,22 @@ export function WindowLight() {
           )}
         </div>
       )}
-      <Link href="/field-notes" replace className={`${styles.control} ${styles.exit}`}
-        aria-label="Exit Frame Mode" title="Exit Frame Mode (Esc)">
-        <X size={19} strokeWidth={1.7} aria-hidden="true" />
-      </Link>
-      {moveable && (
+      <div className={styles.toolbar}>
+        <button className={styles.control} type="button"
+          aria-label={fullscreen ? "Exit full screen" : "Enter full screen"}
+          title={fullscreen ? "Exit full screen (Esc or click anywhere)" : "Enter full screen"}
+          onClick={fullscreen ? exitFullscreen : enterFullscreen}>
+          {fullscreen ? <Minimize size={19} strokeWidth={1.7} aria-hidden="true" /> : <Maximize size={19} strokeWidth={1.7} aria-hidden="true" />}
+        </button>
+        {!fullscreen && (
+          <Link href="/field-notes" replace className={styles.control}
+            aria-label="Exit Frame Mode" title="Exit Frame Mode (Esc)">
+            <X size={19} strokeWidth={1.7} aria-hidden="true" />
+          </Link>
+        )}
+        {fullscreenError && <p className={styles.fullscreenStatus} role="status">Full screen is unavailable.</p>}
+      </div>
+      {!fullscreen && moveable && (
         <>
           <button className={`${styles.control} ${styles.previous}`} type="button" aria-label="Previous photo" title="Previous photo" onClick={() => setIndex(previousSlot)}>
             <ArrowLeft size={24} strokeWidth={1.7} aria-hidden="true" />

@@ -180,6 +180,39 @@ async function run(mobile, pairing = false) {
   await until(`${visibleSrc}?.getAttribute('src') === '${cactus.latestPhotoUrl}'`);
   await js("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))");
   await until(`${visibleSrc}?.getAttribute('src') === '${fern.latestPhotoUrl}'`);
+  if (!mobile) {
+    async function click(expression) {
+      const point = await js(`(() => {
+        const rect = ${expression}.getBoundingClientRect();
+        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      })()`);
+      for (const type of ["mousePressed", "mouseReleased"]) {
+        await send("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
+      }
+    }
+    const enter = select("Enter full screen");
+    async function openFullscreen() {
+      await click(enter);
+      await until(`document.fullscreenElement === ${frame} && ${select("Exit full screen")}`);
+      assert.equal(await js(`Boolean(${select("Exit Frame Mode")})`), false);
+    }
+    async function verifyFullscreenExit() {
+      await until(`document.fullscreenElement === null && ${enter} && ${select("Next plant")}`);
+      assert.equal(await js("location.pathname"), "/field-notes/frame");
+      assert.equal(await js(`${visibleSrc}.getAttribute('src')`), fern.latestPhotoUrl);
+    }
+    await openFullscreen();
+    await click(visibleSrc);
+    await verifyFullscreenExit();
+    await openFullscreen();
+    await send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await verifyFullscreenExit();
+    await openFullscreen();
+    await js("document.exitFullscreen()");
+    await verifyFullscreenExit();
+    console.log("Native fullscreen: mouse click, Escape, and browser exit restore the same slide and controls PASS");
+  }
   assert.equal(requests.some((path) => path.startsWith(base + "/") || path.startsWith("/api/plants")), false);
   if (mobile) {
     await viewport(390, 844);
